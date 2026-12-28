@@ -54,16 +54,19 @@ import Foundation
                     try require(error.localizedDescription.contains(part) && !error.localizedDescription.contains(sample),"handled "+name)
                 }
             }
-            let center=ModelCenter();var save=p.publicValue;save["secret"]=sample
+            let center=ModelCenter()
+            try require(center.current.provider=="unconfigured","fresh install requires setup")
+            try reject{try center.save(ModelProfile.offline.publicValue)}
+            var save=p.publicValue;save["secret"]=sample
             try center.save(save)
             let bytes=try Data(contentsOf:ModelCenter.file)
             try require(!String(decoding:bytes,as:UTF8.self).contains(sample),"profile contains no key")
             let publicSettings=try jsonText(center.settings)
             try require(!publicSettings.contains(sample),"public settings contain no key")
-            try require(center.current.provider=="custom" && ModelCenter().current.provider=="bundled","session resets on exit")
+            try require(center.current.provider=="custom" && ModelCenter().current.provider=="unconfigured","session resets on exit")
             let moved=ModelProfile(provider:"custom",base:local+"/other",model:"test",auth:"session")
             try reject{_=try center.validateManual(moved,"")}
-            try center.forget("custom");try require(center.current.provider=="bundled","forget")
+            try center.forget("custom");try require(center.current.provider=="unconfigured","forget")
             print("TRANSPORT_OK",count)
         }catch{print("FAILED",error.localizedDescription);exit(1)}
     }

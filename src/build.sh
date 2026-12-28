@@ -1,39 +1,33 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MODE=${1:-app}
-OUT=${POTETO_OUTPUT:-"$PWD/build/言外.app"}
-EXTRA=()
-if [[ "$MODE" == audit ]];then
-  OUT="$PWD/build/Audit.app"
-  EXTRA=(-D AUDIT src/tests/Audit.swift src/tests/Features.swift)
+mode=${1:-app}
+case "$mode" in
+  app) name="言外.app"; flags=(-O -whole-module-optimization) ;;
+  service-audit) name="ServiceAudit.app"; flags=(-D AUDIT -Onone src/tests/Audit.swift src/tests/Features.swift src/tests/Service.swift) ;;
+  audit) exec bash src/tests/build-legacy.sh audit ;;
+  *) echo "Usage: src/build.sh [app|service-audit|audit]" >&2; exit 2 ;;
+esac
+mkdir -p build
+tmp=$(mktemp -d "$PWD/build/assemble.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+out="$tmp/$name"
+c="$out/Contents"
+mkdir -p "$c/MacOS" "$c/Resources/Web" "$c/Resources/Notices"
+if [[ ! -f build/Yanwai.icns || src/Icon.swift -nt build/Yanwai.icns ]]; then
+  swift src/Icon.swift
+  iconutil -c icns build/Yanwai.iconset -o build/Yanwai.icns
 fi
-if [[ ! -f build/MacOS/PotetoInfer || src/ai/infer.cpp -nt build/MacOS/PotetoInfer ]]; then src/ai/build.sh;fi
-if [[ ! -f build/Yanwai.icns || src/Icon.swift -nt build/Yanwai.icns ]];then swift src/Icon.swift; iconutil -c icns build/Yanwai.iconset -o build/Yanwai.icns;fi
-SOURCE="$PWD/third_party/q4/potato.gguf"
-if [[ ! -s "$SOURCE" ]];then echo "Missing Qwen3.5-4B Q4_K_M";exit 1;fi
-C="$OUT/Contents"
-mkdir -p "$C/MacOS" "$C/Resources/Web" "$C/Frameworks" "$C/Resources/Notices"
-if [[ -e "$C/_CodeSignature" ]];then rm -f "$C/_CodeSignature/CodeResources";fi
-cp src/Info.plist "$C/Info.plist"
-if [[ "$MODE" == audit ]];then plutil -replace CFBundleIdentifier -string local.poteto.audit "$C/Info.plist";fi
-cp build/Yanwai.icns "$C/Resources/"
-cp third_party/{LLAMA,QWEN}-LICENSE.txt "$C/Resources/Notices/"
-cp src/NOTICE.txt src/THINREAD-LICENSE.txt "$C/Resources/Notices/"
-cp -R build/Frameworks/llama.framework "$C/Frameworks/"
-cp build/MacOS/PotetoInfer "$C/MacOS/"
-if [[ ! -e "$C/Resources/Poteto.gguf" ]]; then cp -c "$SOURCE" "$C/Resources/Poteto.gguf" || cp "$SOURCE" "$C/Resources/Poteto.gguf";fi
-cp src/web/*.js src/web/style.css "$C/Resources/Web/"
-cp src/web/index.html "$C/Resources/Web/"
-if [[ "$MODE" != web || ! -x "$C/MacOS/Yanwai" ]];then
- if [[ "$MODE" == audit ]];then
-   swiftc -swift-version 5 -target arm64-apple-macos14 -Onone src/mac/*.swift "${EXTRA[@]}" -o "$C/MacOS/Yanwai"
- else
-   swiftc -swift-version 5 -target arm64-apple-macos14 -O -whole-module-optimization src/mac/*.swift -o "$C/MacOS/Yanwai"
- fi
+cp src/Info.plist "$c/Info.plist"
+if [[ "$mode" == service-audit ]]; then
+  plutil -replace CFBundleIdentifier -string local.poteto.audit "$c/Info.plist"
 fi
-codesign -fs - --timestamp=none "$C/Frameworks/llama.framework" 2>/dev/null
-codesign -fs - --timestamp=none "$C/MacOS/PotetoInfer" 2>/dev/null
-codesign -fs - --timestamp=none "$OUT"
-codesign --verify --strict --deep --verbose=1 "$OUT"
-du -sh "$OUT"
+cp build/Yanwai.icns "$c/Resources/"
+cp LICENSE src/NOTICE.txt src/THINREAD-LICENSE.txt "$c/Resources/Notices/"
+cp src/web/*.js src/web/style.css src/web/index.html "$c/Resources/Web/"
+swiftc -swift-version 5 -target arm64-apple-macos14 "${flags[@]}" src/mac/*.swift -o "$c/MacOS/Yanwai"
+codesign -fs - --timestamp=none "$out"
+codesign --verify --strict --deep "$out"
+if [[ -e "build/$name" ]]; then mv "build/$name" "$tmp/prior.app"; fi
+mv "$out" "build/$name"
+du -sh "build/$name"

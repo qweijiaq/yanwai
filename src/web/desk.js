@@ -2,6 +2,7 @@
 // Local desk features never send a request just because a phrase or a draft was selected.
 const titles={crash:'故障修复',bug:'定位根因',ui:'界面设计',writing:'内容写作',voice:'表达润色',performance:'性能优化',review:'项目审查',product:'产品设计',automation:'自动化',illustration:'视觉创作',research:'研究分析',recommend:'查找与比较',learn:'循序学习',verify:'验证结果',recurrence:'防止遗漏',plan:'制定计划',general:'梳理目标'};
 function displayActiveEngine(x){
+  $('model-short').hidden=needsConnection();
   put('model-name',shortName(x.model));$('model-symbol').replaceChildren(svg(x.provider==='bundled'?'mac':'cloud'));
   $('model-short').dataset.tip=displayModel(x.provider)+' · '+x.model+' · 切换模型';
 }
@@ -79,7 +80,7 @@ function openMethods(){
 $('method-list').addEventListener('keydown',e=>{
   if(composed(e))return;
   let next=activeMethod;
-  if(e.key==='Tab'){e.stopPropagation();e.preventDefault();closeMethods();$(e.shiftKey?'technique':'model-short').focus();return}
+  if(e.key==='Tab'){e.stopPropagation();e.preventDefault();closeMethods();$(e.shiftKey?'technique':needsConnection()?'mic':'model-short').focus();return}
   if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();chooseMethod(activeMethod);return}
   if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
   e.preventDefault();e.stopPropagation();

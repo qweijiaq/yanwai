@@ -16,11 +16,22 @@ const snap=async (p,id)=>p.screenshot({path:'browser-qa/'+id+'.png',fullPage:tru
 const checkView=async(p,id)=>{const m=await p.evaluate(()=>{let a=document.getElementById('panel'), r=a.getBoundingClientRect();return [a.scrollWidth-a.clientWidth,document.documentElement.scrollWidth-innerWidth,r.left,r.right,innerWidth]});ok(m[0]<=1&&m[1]<=1&&m[2]>=0&&m[3]<=m[4],id+' horizontal layout '+m.join(','))}
 let rows=[],serial=0,copied='',config={shortcuts:['⌃⌥P','⌥⇧空格','⌘⇧J','⌃⌥空格'],hot:0,registered:true,pin:false,selection:false,autosave:true,access:false}
 let inferCount=0
+const legacy=process.env.TEST_LEGACY_INFERENCE==='1'
+if(!legacy)config.generation={serviceOnly:true,active:{provider:'mock',model:'test-service'},profiles:{},catalog:[{id:'mock',name:'测试',models:['test-service'],base:'https://mock.invalid'}]}
 async function bridge(obj){
  switch(obj.action){
  case 'read':return rows;
  case 'ready':return {config,records:rows,cap:640}
+ case 'rewrite':{
+   assert.equal(obj.expectedProvider,'mock')
+   assert.ok(obj.input.user.includes('闪退'))
+   inferCount++
+   await new Promise(r=>setTimeout(r,450))
+   const sentence=inferCount===1?'先复现闪退，排查并修复不同入口的共同根因，再执行回归测试。':'请复现闪退，修复所有入口的共同根因，逐一验证回归测试。'
+   return {model:'test-service',text:'[[raise,root]]\n请修复这类闪退。\n'+sentence}
+ }
  case 'infer':{
+   assert.ok(legacy)
    inferCount++;const args=['third_party/q4/potato.gguf','34',obj.variant?'0.57':'0.21']
    const {stdout}=await new Promise((resolve,reject)=>{
        const child=execFile('./build/MacOS/PotetoInfer',args,{timeout:60000,encoding:'utf8'},(e,stdout)=>e?reject(e):resolve({stdout}))
@@ -58,7 +69,7 @@ ok(await focus()==='draft','cursor ready on open')
 await p.keyboard.press('Enter');ok(inferCount===0,'blank input is inert')
 await p.keyboard.insertText('帮我优化一下闪退')
 await p.keyboard.press('Enter');await $('waiting').waitFor();ok(await $('history').isDisabled(),'history disabled in progress')
-await loaded();const one=await full();ok(one.includes('闪退')&&one.includes('回归'),'real bundled inference')
+await loaded();const one=await full();ok(one.includes('闪退')&&one.includes('回归'),legacy?'legacy inference':'service rewrite fixture')
 await $('reference').hover();await $('sources').waitFor({state:'visible'});ok(await p.locator('.refitem').count()===2,'hover references')
 await $('sources').hover();await p.waitForTimeout(330);ok(await $('sources').isVisible(),'can move into references')
 await p.keyboard.press('Escape');await $('sources').waitFor({state:'hidden'});ok(await focus()==='reference','reference returns focus')

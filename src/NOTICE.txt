@@ -2,18 +2,6 @@
 Based on ideas described at https://poteto.fyi/ and the interaction demonstrated by do 同学.
 The method summaries, interface and artwork are independent implementations.
 
-Local model
-Qwen3.5-4B, Qwen Team. Apache License 2.0. Unsloth Q4_K_M quantization.
-Source https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
-File Qwen3.5-4B-Q4_K_M.gguf, renamed Poteto.gguf, contents unchanged.
-SHA256 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
-License in QWEN-LICENSE.txt.
-
-Inference library
-llama.cpp b13733, ggml authors. MIT, see LLAMA-LICENSE.txt.
-https://github.com/ggml-org/llama.cpp/releases/tag/b13733
-Apple framework packaged for arm64; headers and Intel slice omitted.
-
 Service presets
 The provider configuration follows the local reading-notes (ThinRead) project by qweijiaq.
 The MIT notice is included as THINREAD-LICENSE.txt. No user data or credentials are bundled.

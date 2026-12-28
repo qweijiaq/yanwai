@@ -1,7 +1,7 @@
 'use strict';
 let refreshSerial=0,reviewCache=null;
 // Cache only an unedited, in-memory review for this exact catalogue.
-const reviewKey=rows=>JSON.stringify(rows.map(m=>[m.id,m.edition,m.name,m.category,m.cues,m.text,m.style,m.fixed,m.enabled,m.sources]));
+const reviewKey=rows=>serviceKey()+JSON.stringify(rows.map(m=>[m.id,m.edition,m.name,m.category,m.cues,m.text,m.style,m.fixed,m.enabled,m.sources]));
 function receiveMethods(data){
   if(!Array.isArray(data?.methods))throw Error('未能读取个人方法，请刷新重试');
   if(reviewCache&&reviewCache.key!==reviewKey(data.methods))reviewCache=null;
@@ -45,11 +45,17 @@ function summaryProgress(msg){
 }
 async function startSummary(){
   if(V.loading||V.mode!=='list'||V.area!=='mine')return;
+  if(V.locked||connectForVault())return;
+  if(!serviceOnly())return runSummary();
+  requestConfirm('用所选模型总结整个个人库？',
+    '将向 '+shortName(activeEngine().model)+' 分批发送融入式方法的名称、触发词、正文摘录和候选全文，可能消耗多次额度。必留要求和原文附加不发送。合并前还需确认。','发送并总结',runSummary,false);
+}
+async function runSummary(){
   ++refreshSerial;tell('');
   const run=V.summary={groups:[],failed:0};
   vaultFace('summary','全局总结');
   show('merge-view');show('merge-stop');show('vault-status');
-  put('vault-status','仅在本机分析，不会自动改动方法');
+  put('vault-status','正在分析，不会自动改动方法');
   $('merge-view').setAttribute('aria-busy','true');
   $('merge-stop').focus({preventScroll:true});
   summaryProgress('正在读取全部方法…');
@@ -64,29 +70,30 @@ async function startSummary(){
       renderSummary(run,reviewCache);
       return;
     }
-    const plan=MethodSummary.plan(run.snapshot);
+    const plan=MethodSummary.plan(run.snapshot,serviceOnly());
     for(const [i,batch] of plan.batches.entries()){
       summaryProgress('正在比较 '+run.snapshot.length+' 条方法的用途与要求'+(plan.batches.length>1?'　'+(i+1)+' / '+plan.batches.length:'')+'…');
       try{
         run.inferring=true;
-        const answer=await call('infer',{prompt:MethodSummary.prompt(batch),variant:0});
+        const answer=await analyze(MethodSummary.prompt(batch,serviceOnly()));
         if(V.summary!==run)return;
-        if(!MethodSummary.collect(plan,batch,answer))run.failed++;
+        if(!MethodSummary.collect(plan,batch,answer,serviceOnly()))run.failed++;
       }catch{if(V.summary!==run)return;run.failed++}
       finally{run.inferring=false}
     }
     const candidates=MethodSummary.finish(plan);
     for(const [i,g] of candidates.entries()){
-      const prompt=MethodSummary.synthesis(g);
-      if(!prompt){run.groups.push(g);continue}
+      const prompt=MethodSummary.synthesis(g,serviceOnly());
+      const fallback=()=>run.groups.push(...(g.verify?MethodSummary.duplicates(g):[g]));
+      if(!prompt){fallback();continue}
       summaryProgress('正在核对原文，起草合并建议　'+(i+1)+' / '+candidates.length);
       try{
         run.inferring=true;
-        const answer=await call('infer',{prompt,variant:0});
+        const answer=await analyze(prompt);
         if(V.summary!==run)return;
         const draft=MethodSummary.refine(g,answer);
         if(draft)run.groups.push(draft);else run.groups.push(...MethodSummary.duplicates(g));
-      }catch{if(V.summary!==run)return;run.groups.push(g);run.failed++}
+      }catch{if(V.summary!==run)return;fallback();run.failed++}
       finally{run.inferring=false}
     }
     if(!run.failed)reviewCache={key,groups:run.groups.map(g=>({...g})),summary:plan.summary,skipped:plan.skipped};
@@ -104,7 +111,7 @@ function renderSummary(run,plan){
   view.replaceChildren();view.setAttribute('aria-busy','false');
   const title=groups.length?'发现 '+groups.length+' 组可以合并的方法':run.failed?'未发现明显重复':'未发现适合合并的方法';
   view.append(textElement('h3',title),info(n+' 条个人方法　'+plan.summary.map(([k,v])=>k+' '+v).join(' · '),'merge-overview'));
-  if(run.failed)view.append(info('有 '+run.failed+' 批本机模型结果不可用。已完成全文比对，部分近义方法可能漏掉。','merge-note'));
+  if(run.failed)view.append(info('有 '+run.failed+' 批模型结果不可用。已完成全文比对，部分近义方法可能漏掉。','merge-note'));
   if(plan.skipped.size)view.append(info('已跳过要求相互冲突的候选。','merge-note'));
   if(groups.length)view.append(info('展开核对原文，勾选要合并的组。未选中的方法保持原样。','merge-note'));
   else view.append(info('原库没有改动。自动匹配状态或附加方式不同的方法会分开保留。','merge-note'));
@@ -132,7 +139,7 @@ function renderGroup(view,g,i){
     before.append(textElement('h4',m.name+' · 第 '+m.edition+' 版'),info(desc(m)+(m.cues?'　'+m.cues:''),'merge-meta'),info(m.text,'merge-copy'));
     if(m.fixed)before.append(info('必留要求　'+m.fixed,'merge-copy'));
   }
-  const label=info('合并后'+(g.ai?' · 本机模型草稿':g.literal?' · 保留原文':' · 原句去重'),'merge-label');
+  const label=info('合并后'+(g.ai?' · 模型草稿':g.literal?' · 保留原文':' · 原句去重'),'merge-label');
   after.append(label);
   after.append(textElement('h4',main.name+' · 第 '+(main.edition+1)+' 版'),info(desc(main)+(g.cues?'　'+g.cues:''),'merge-meta'));
   const check=textElement('button','','sample merge-check');

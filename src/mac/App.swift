@@ -10,7 +10,15 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
     var shell:Surface!
     var status:NSStatusItem?
     var library:Library?
+    #if LEGACY_INFERENCE
     let inference=Inference()
+    #endif
+    func cancelGeneration(){
+        #if LEGACY_INFERENCE
+        inference.cancel()
+        #endif
+        engines.cancel()
+    }
     let engines=ModelCenter()
     let speech=Dictation()
     let shortcut=Shortcut()
@@ -122,7 +130,7 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
         decisionHandler(.allow)
     }
     func webViewWebContentProcessDidTerminate(_ view:WKWebView){
-        inference.cancel();engines.cancel();ready=false;web.reload()
+        cancelGeneration();ready=false;web.reload()
     }
     func observeEvents(){
         if let monitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.keyDown],handler:{[weak self] e in
@@ -145,7 +153,7 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
         NotificationCenter.default.addObserver(self,selector:#selector(screenChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
     }
     func applicationWillTerminate(_ note:Notification){
-        inference.cancel();engines.cancel();speech.finish()
+        cancelGeneration();speech.finish()
         observers.forEach{NSEvent.removeMonitor($0)}
         web?.configuration.userContentController.removeScriptMessageHandler(forName:"poteto",contentWorld:.page)
         if let s=status{NSStatusBar.system.removeStatusItem(s)}

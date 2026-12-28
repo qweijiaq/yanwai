@@ -1,3 +1,4 @@
+#if LEGACY_INFERENCE
 import Foundation
 
 /// The helper is isolated from the app and exits as soon as the answer is ready.
@@ -54,3 +55,5 @@ final class Inference {
     }
     func cancel(){stop(with:AppIssue("已停止生成"))}
 }
+
+#endif

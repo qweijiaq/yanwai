@@ -123,7 +123,7 @@ function drawBrowse(area=V.area,reset=false){
   $('browse').scrollTop=0;
   if(area==='organize'){
     const groups=indexedGroups(),total=groups.reduce((sum,g)=>sum+g.items.length,0);
-    show('vault-note');put('vault-note',total?'相同原话只算一次。优先选好用的版本，待改稿只提取你的要求。':'改写过的提示词会按用途自动归类，整理时只使用本机模型。');
+    show('vault-note');put('vault-note',total?'相同原话只算一次。优先选好用的版本，待改稿只提取你的要求。':'改写过的提示词会按用途自动归类。');
     const list=$('vault-list');list.replaceChildren();
     for(const group of groups){
       const prev=targetFor(group.items),updates=prev?unseen(prev,group.items):[];
@@ -289,7 +289,7 @@ function filterVault(){
 function chooseSamples(items,name,prior=null,keep=false){
   V.items=items;V.groupName=name;V.target=prior;
   vaultFace('samples','整理'+(name==='全部历史'?'历史':' · '+name));show('browse');show('vault-note');show('vault-status');show('learn');show('toggle-all');
-  put('vault-note','在本机整理。优先选好用的稿子，待改版只参考你的原话和要求。');
+  put('vault-note','优先选好用的稿子，待改版只参考你的原话和要求。');
   const list=$('vault-list');list.replaceChildren();
   if(!keep){
     const preferred=L.preselected(items,prior);
@@ -329,7 +329,7 @@ function sampleState(){
   $all('.sample',$('vault-list')).forEach(b=>b.setAttribute('aria-checked',String(V.selected.has(b.dataset.row))));
   put('toggle-all',V.selected.size?'取消选择':V.items.length>12?'选前 12 条':'全选');
   $('learn').disabled=!V.selected.size;
-  put('vault-status','已选 '+V.selected.size+' / '+V.items.length+' 条 · 仅在本机处理');
+  put('vault-status','已选 '+V.selected.size+' / '+V.items.length+' 条'+(serviceOnly()?' · 确认后交给所选模型':' · 仅在本机处理'));
   put('learn',V.selected.size===1?'整理成方法':'提炼共同要求');
 }
 function cancelLearn(){
@@ -338,18 +338,29 @@ function cancelLearn(){
 }
 async function learn(){
   if(V.mode!=='samples'||!V.selected.size)return;
-  const rows=selectedRows(),ticket=++V.revision;
+  if(V.locked||connectForVault())return;
+  const rows=selectedRows();
+  if(!serviceOnly())return learnRows(rows);
+  requestConfirm('用所选模型整理这 '+rows.length+' 条记录？',
+    '将向 '+shortName(activeEngine().model)+' 发送选中的原话、补充、反馈和认可稿的摘录。可能消耗额度。生成的草稿由你审核后保存。','发送并提炼',()=>learnRows(rows),false);
+}
+async function learnRows(rows){
+  const ticket=++V.revision;
   vaultFace('thinking','整理历史');show('gathering');$('study-stop').focus({preventScroll:true});
   let answer='',fallback=false;
-  const archive=bookIndex(),prompt=L.distillPrompt(rows);
+  const archive=bookIndex(),prompt=L.distillPrompt(rows,serviceOnly()),key=JSON.stringify([serviceKey(),prompt]);
   try{
-    if(archive.study?.prompt===prompt)answer=archive.study.answer;
+    if(archive.study?.key===key)answer=archive.study.answer;
     else{
-      answer=await call('infer',{prompt,variant:0});
-      if(ticket===V.revision&&answer)archive.study={prompt,answer};
+      answer=await analyze(prompt);
+      if(ticket===V.revision&&answer)archive.study={key,answer};
     }
   }
-  catch{if(ticket!==V.revision)return;fallback=true}
+  catch(e){
+    if(ticket!==V.revision)return;
+    if(serviceOnly()){chooseSamples(V.items,V.groupName,V.target,true);tell(err(e),4000);return}
+    fallback=true;
+  }
   if(ticket!==V.revision)return;
   const proposal=L.proposal(rows,answer);
   const target=(V.update&&V.target)||null;
@@ -357,7 +368,7 @@ async function learn(){
   const next=target?L.merge(target,proposal):proposal;
   const detail=next.conflicts?.length?('「'+next.conflicts.join('、')+'」有分歧，'+(target?'保留原方法中的写法。':'已暂时略过。')+'可查看依据后手动补充。'):
     target?'已保留原方法，新增要求放在末尾。':'检查哪些要求值得长期保留，删掉只适用这一次的细节。';
-  const banner=(fallback?'本机模型未返回结果，按重复表达整理':'已在本机整理')+' · '+rows.length+' 条原话。'+detail;
+  const banner=(serviceOnly()?'已用 '+shortName(activeEngine().model)+' 整理':fallback?'本机模型未返回结果，按重复表达整理':'已在本机整理')+' · '+rows.length+' 条原话。'+detail;
   editMethod(next,'samples',banner,rows,target);
 }
 function methodFromResult(){
@@ -440,7 +451,8 @@ function completeForm(){
   if(V.fromForm==='samples'){chooseSamples(V.items,V.groupName,V.target,true);return}
   drawBrowse(V.area);
 }
-function requestConfirm(title,detail,yes,action){
+function requestConfirm(title,detail,yes,action,destructive=true){
+  $('method-yes').classList.toggle('destructive',destructive);
   V.locked={action,focus:document.activeElement};
   put('method-confirm-title',title);put('method-confirm-detail',detail);put('method-yes',yes);
   for(const child of $('vault').children)if(child.id!=='method-confirm')child.inert=true;

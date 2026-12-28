@@ -123,6 +123,7 @@ extension PotetoApp {
                 }
                 #endif
                 engines.request(cmd,info:obj,complete:replyHandler)
+            #if LEGACY_INFERENCE
             case "infer":
                 #if AUDIT
                 if selfTesting{testInferences+=1}
@@ -131,7 +132,8 @@ extension PotetoApp {
                 inference.start(prompt:prompt,variant:obj["variant"] as? Int ?? 0){result in
                     switch result {case .success(let s):replyHandler(s,nil); case .failure(let e):replyHandler(nil,e.localizedDescription)}
                 }
-            case "cancel":inference.cancel();engines.cancel();ok()
+            #endif
+            case "cancel":cancelGeneration();ok()
             case "copy":
                 let value=obj["text"] as? String ?? ""
                 try clipboard(value);ok()

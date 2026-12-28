@@ -133,6 +133,7 @@ function presentSample(index){
   t.localOnly=m.style==='exact'||(prior&&m.id===prior.id&&m.style===prior.style&&m.text===prior.text&&!!m.fixed&&m.fixed!==prior.fixed&&!L.opposes(Poteto.revisionBase(d),m.fixed));
   t.blocked=!t.plan.personal||!automatic;
   t.disclosure=t.localOnly?'沿用原版，在本机更新附加内容，无需调用模型。':t.engine.provider==='bundled'?'由本机模型试写，不联网。':'仅将上方原话和方法正文交给 '+shortName(t.engine.model)+'，不发送原版、必留要求或其他记录。';
+  if(!t.localOnly&&needsConnection())t.disclosure='请先连接模型，再进行试写。';
   if(!t.plan.personal)t.disclosure='原话和方法有冲突。请返回修改，避免覆盖本次要求。';
   else if(!automatic)t.disclosure='自动匹配不会选中这条方法。请换一条原话，或返回调整触发说法。';
   $('trial-required').hidden=!m.fixed;
@@ -152,7 +153,7 @@ function paintTrial(phase,tip){
   put('trial-tip',tip);
   $('trial-view').setAttribute('aria-busy',String(running));
   $('trial-go').hidden=running||done;$('trial-go').disabled=!!t.blocked;
-  $('trial-offline').hidden=phase!=='error'||t.engine.provider==='bundled'||!!t.localOnly;
+  $('trial-offline').hidden=serviceOnly()||phase!=='error'||t.engine.provider==='bundled'||!!t.localOnly;
   $('trial-accept').hidden=$('trial-copy').hidden=!done;
   $('trial-stop').hidden=!running;$('trial-back').hidden=running;
   $('trial-switch').hidden=running||done||t.items.length<2;
@@ -169,7 +170,8 @@ function exactSample(source,plan){
 async function runTrial(offline=false){
   const t=V.trial;
   if(!t||V.mode!=='trial'||t.blocked||!['error','preview'].includes(t.phase))return;
-  const token=++V.revision,engine=offline===true?builtin:t.engine,p=t.plan;
+  if(!t.localOnly&&connectForVault())return;
+  const token=++V.revision,engine=offline===true&&!serviceOnly()?builtin:t.engine,p=t.plan;
   const online=engine.provider!=='bundled',exact=t.localOnly;
   paintTrial('running','试写期间可以停止。你的原版和方法会保留。');
   $('trial-stop').focus({preventScroll:true});

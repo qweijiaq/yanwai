@@ -70,11 +70,11 @@ function updateDraft(raw=textIn($('draft'))){
   const composing=!!$('draft').dataset.composing;
   const result=!!ui.current&&!ui.working&&!s&&!composing&&!ui.recording;
   $('hint').hidden=!!raw||composing;
-  put('hint',ui.recording?'正在听写…':result?ui.current.raw.replace(/\s+/g,' '):'想让 AI 帮你做什么？');
-  $('draft').setAttribute('aria-placeholder',result?ui.current.raw:'想让 AI 帮你做什么？');
+  put('hint',ui.recording?'正在听写…':result?ui.current.raw.replace(/\s+/g,' '):needsConnection()?'先连接模型，即可把一句话改成提示词':'想让 AI 帮你做什么？');
+  $('draft').setAttribute('aria-placeholder',result?ui.current.raw:needsConnection()?'先连接模型，即可把一句话改成提示词':'想让 AI 帮你做什么？');
   $('draft').setAttribute('aria-label',result?'输入新原话，或按上箭头修改上句':'输入原话');
   $('revise-raw').hidden=!result;
-  const disabled=!ui.recording&&(!s||s.length>5000||ui.working||composing);
+  const disabled=!ui.recording&&((!s&&!needsConnection())||s.length>5000||ui.working||composing);
   $('send').disabled=disabled;$('send').setAttribute('aria-disabled',String(disabled));
   const matched=(!composing&&s&&!ui.working&&!ui.recording)?versions(Poteto.normalizeKey(s)):[];
   // On legacy drafts which missed a personal method, disclose the new
@@ -95,7 +95,7 @@ function updateDraft(raw=textIn($('draft'))){
     put('refresh',fresh?(intent.id==='prevent'?'防复发改写':'按新方式改写'):'生成新版');
     $('refresh').hidden=!!fresh;
   }
-  const label=ui.recording?'结束听写':ui.matched?fresh?(intent.id==='prevent'?'防复发改写':ui.matched.feedback?.rating==='fix'?'重新改写':'按新方式改写'):endorsed?'复用好用版':'复用上版':'改写';
+  const label=ui.recording?'结束听写':needsConnection()&&(!ui.matched||fresh)?'连接模型':ui.matched?fresh?(intent.id==='prevent'?'防复发改写':ui.matched.feedback?.rating==='fix'?'重新改写':'按新方式改写'):endorsed?'复用好用版':'复用上版':'改写';
   put('send-label',label);$('send').setAttribute('aria-label',label==='改写'?'改写提示词':label);
   $('send').dataset.tip=label+'  ↵';
   ui.similar=(!ui.matched&&!ui.working&&!ui.issue&&!composing&&!ui.recording&&s)?localNear(s):null;
@@ -169,7 +169,7 @@ function generationError(ticket,raw,message,local=false){
   if(ticket!==ui.ticket)return;
   clearTimeout(busyTextTimer);ui.query='';setBusy(false);
   ui.issue=raw;ui.retry=ui.pending;setText('draft',raw,true);updateDraft();
-  $('try-offline').hidden=local;
+  $('try-offline').hidden=serviceOnly()||local;
   put('error-detail',message);show('generation-issue');
   reflow();
 }
@@ -196,7 +196,7 @@ function verifiedDraft(row){
 }
 async function generate(text,force=false,onceOffline=false,params=null){
   const raw=String(text||'').trim();
-  const engine=onceOffline?builtin:activeEngine(),online=engine.provider!=='bundled';
+  const engine=onceOffline&&!serviceOnly()?builtin:activeEngine(),online=engine.provider!=='bundled';
   if(!raw||ui.working||ui.recording){if(!raw)focusText($('draft'));return}
   if(raw.length>5000){tell('原话超过 5000 个字符，请精简后再试');return}
   if(ui.page!=='composer')page('composer');
@@ -209,6 +209,9 @@ async function generate(text,force=false,onceOffline=false,params=null){
   const choice=preferredVersion(saved,raw,options.strategy,options.personal);
   if(!force&&choice&&!shouldWrite(raw,choice,options.strategy,options.personal)){
     view(choice);tell(choice.feedback?.rating==='good'?'已复用你标记好用的版本':'已复用历史版本，点「重写」可生成新版',1800);return
+  }
+  if(needsConnection()){
+    openEngines('composer');feedback('先保存模型连接，再按回车改写。原话已保留。');return;
   }
   const past=[...saved];if(ui.current?.key===key&&!ui.current.id)past.unshift(ui.current);
   const p=Poteto.plan(raw,past.map(full),past.length,options);
@@ -349,5 +352,5 @@ on('edit',startEdit);on('cancel-edit',cancelEdit);on('save-edit',saveEdit);
 on('older',()=>changeVersion(1));on('newer',()=>changeVersion(-1));
 on('fav',()=>toggleStar(ui.current));on('again',regenerate);
 on('copy',()=>copy(ui.current,$('copy')));on('put',putBack);
-on('send',()=>{if(ui.working)stop();else if(ui.recording)call('voiceStop');else if(draft())generate(draft());else focusText($('draft'))});
+on('send',()=>{if(ui.working)stop();else if(ui.recording)call('voiceStop');else if(draft())generate(draft());else if(needsConnection())openEngines('composer');else focusText($('draft'))});
 on('stop',stop);on('reuse',()=>view(ui.matched));on('matchcopy',()=>copy(ui.matched,$('matchcopy')));on('refresh',()=>generate(draft(),true));

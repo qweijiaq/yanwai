@@ -39,4 +39,21 @@ test(!C.finish(C.plan([{...c,name:'制定计划'},{...d,name:'事后复盘'}])).
 const list={items:[{...c,text:'1. 保留日期。\n2. 在 30 分钟内发出。'},{...d,text:'1、在 30 分钟内发送，写清日期。'}]}
 test(C.refine(list,'保留日期，在 30 分钟内发出。').ai,'list numbers may be dropped')
 test(!C.refine(list,'保留日期，在 3 分钟内发出。').ai,'do not silently shorten a deadline')
+const ordered=C.plan([m('9','风景','描述山顶的日出。'),c,d])
+ordered.pairs=[]
+const shuffled=[2,0,1].map(i=>ordered.batches[0].find(r=>r.index===i))
+const numbered=C.prompt(shuffled,true).user.split('\n').map(t=>JSON.parse(t))
+test(numbered.every((r,i)=>r[0]===i+1)&&numbered[0][3]===d.text,'service shows contiguous row numbers')
+test(!C.collect(ordered,shuffled,'0,3\n1,4',true),'invalid batch numbers ignored')
+test(C.collect(ordered,shuffled,'1,3',true)&&C.finish(ordered)[0].ids.sort().join(',')==='3,4','map service row numbers back to original IDs')
+const one=m('a','客服回复','给顾客回复包裹查询时，先说明怎么帮他查包裹，不要承诺具体的送达日期。')
+const two=m('b','顾客回信','回复顾客的包裹查询，先解释查包裹的办法，不保证具体到货日期。')
+const missed=C.plan([one,two,{...one,id:'copy'}],true)
+C.collect(missed,missed.batches[0],'NONE',true)
+const retry=C.finish(missed)[0]
+test(retry.verify&&C.synthesis(retry,true).user.includes(two.text),'missed paraphrases get a separate full text check')
+test(!C.refine(retry,'SKIP')&&!C.refine(retry,'无结果')&&C.duplicates(retry)[0].literal,'no weak match on veto or invalid result, preserve literal pairs')
+test(C.refine(retry,'答复顾客时先说明怎么查包裹，不承诺具体送达日期。').ai,'approved paraphrase can be reviewed')
+for(const other of [{enabled:true},{category:'other'},{name:'写信'},{style:'exact'}])
+ test(C.finish(C.plan([one,{...two,...other}],true)).length===0,'weak candidates require consistent context')
 console.log('CONSOLIDATE_OK',count)

@@ -231,6 +231,10 @@ extension PotetoApp {
                 try await pause(420)
                 guard !panel.isVisible && !panel.isKeyWindow && !NSApp.isActive else {throw AppIssue("Audit must run in background")}
                 switch ProcessInfo.processInfo.environment["POTETO_AUDIT"]{
+                #if !LEGACY_INFERENCE
+                case "service-live":try await serviceLiveAudit()
+                case "service","service-reopen":try await serviceAudit(ProcessInfo.processInfo.environment["POTETO_AUDIT"]=="service-reopen")
+                #endif
                 case "cloud":try await cloudAudit(live:true)
                 case "offline-failure":try await cloudAudit(live:false)
                 case "cloud-study":try await learnWithService()

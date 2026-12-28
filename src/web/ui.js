@@ -139,7 +139,7 @@ document.addEventListener('keydown',e=>{
     if(cmd&&!e.isComposing){e.preventDefault();shortcut(cmd);return}
   }
   if(e.target===$('draft')&&e.key==='Enter'&&!e.shiftKey&&!e.altKey&&!ui.working&&!ui.recording){
-    e.preventDefault();if(draft())generate(draft());return;
+    e.preventDefault();if(draft())generate(draft());else if(needsConnection())openEngines('composer');return;
   }
   if(e.target===$('draft')&&e.key==='ArrowUp'&&!draft()&&ui.current){
     e.preventDefault();setText('draft',ui.current.raw,'select');updateDraft();

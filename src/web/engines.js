@@ -1,6 +1,23 @@
 'use strict';
 const builtin={provider:'bundled',model:'Qwen3.5-4B · Q4_K_M',base:'',auth:'none'};
 const generationConfig=()=>ui.config.generation||{active:builtin,profiles:{},catalog:[],recent:'opencode-go',canConnect:false};
+const serviceOnly=()=>generationConfig().serviceOnly===true;
+const needsConnection=()=>serviceOnly()&&activeEngine().provider==='unconfigured';
+const serviceKey=()=>JSON.stringify([activeEngine().provider,activeEngine().base,activeEngine().model]);
+function connectForVault(){
+  if(!needsConnection())return false;
+  openEngines('vault');
+  feedback('先保存模型连接，再回到方法库继续。');
+  return true;
+}
+async function analyze(input){
+  if(!serviceOnly())return call('infer',{prompt:input,variant:0});
+  const {provider,model}=activeEngine();
+  if(needsConnection())throw Error('请先连接模型');
+  const response=await call('rewrite',{expectedProvider:provider,expectedModel:model,input:{...input,quick:true}});
+  if(!response?.text?.trim())throw Error('模型未返回内容');
+  return response.text;
+}
 const activeEngine=()=>generationConfig().active||builtin;
 const displayModel=(name)=>name==='bundled'?'内置离线':generationConfig().catalog.find(s=>s.id===name)?.name||'模型服务';
 function labelEngine(d){
@@ -37,8 +54,9 @@ function openEngines(returnTo=ui.page){
   if(ui.working||ui.recording||ui.editing)return;
   if(!ui.config.generation){settings();return}
   const conf=generationConfig(), selected=conf.active.provider;
-  form={returnTo,device:selected==='bundled',busy:false,provider:null,list:null,listAddress:null};
-  page('engines');loadProvider(selected==='bundled'?conf.recent:selected);
+  form={returnTo,focus:document.activeElement,device:!serviceOnly()&&selected==='bundled',busy:false,provider:null,list:null,listAddress:null};
+  page('engines');$('use-device').parentElement.hidden=serviceOnly();
+  loadProvider(selected==='bundled'||needsConnection()?conf.recent:selected);
   $('engine-scroll').scrollTop=0;$('engine-back').focus({preventScroll:true});
 }
 function loadProvider(id){
@@ -106,18 +124,22 @@ function changed(){
   updateForm();
 }
 function flipMode(device){
-  if(!form||form.busy)return;
+  if(!form||form.busy||serviceOnly())return;
   form.device=device;changed();$('engine-scroll').scrollTop=0;
 }
 function closeEngines(didSave=false){
   if(!form)return;
   if(form.busy){if(form.busy==='save')return;epoch++;call('cancel').catch(()=>{});form.busy=false;updateForm();feedback('已停止请求');return}
-  const back=form.returnTo;
+  const back=form.returnTo,previous=form.focus;
   endChoose(false);clearSecret();form=null;
   drawActive();
-  if(back==='options'){page('options');drawSettings();$('manage').focus({preventScroll:true})}
+  if(back==='vault'){
+    page('vault');
+    if(V.mode==='trial'){V.trial.engine=activeEngine();presentSample(V.trial.index)}
+    previous?.focus({preventScroll:true});
+  }else if(back==='options'){page('options');drawSettings();$('manage').focus({preventScroll:true})}
   else{page('composer');updateDraft();if(ui.current)renderResult();focusText($('draft'))}
-  if(didSave)tell('已切换至 '+activeEngine().model,1800);
+  if(didSave)tell('已选择 '+activeEngine().model,1800);
 }
 function openChoice(which){
   if(!form||form.busy)return;

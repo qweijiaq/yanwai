@@ -492,7 +492,7 @@ extension PotetoApp {
         guard let folder=ProcessInfo.processInfo.environment["POTETO_DATA_DIR"],folder.hasPrefix("/"),URL(fileURLWithPath:folder).lastPathComponent.hasPrefix("combined.") else {throw AppIssue("isolated test directory required")}
         let raw="帮我写一封给顾客的回信，包裹还没到。"
         if !reopen {
-            try await check("activeEngine().provider==='bundled'&&ui.records.length===0&&ui.methods.every(m=>m.example)","only the clean fixture")
+            try await check("(needsConnection()||activeEngine().provider==='bundled')&&ui.records.length===0&&ui.methods.every(m=>m.example)","only the clean fixture")
             try await act("""
             (async()=>{
               for(const [name,cues,text] of [['承诺要有依据','回信','不要承诺没有把握的到货日期。'],['先说处理办法','给顾客','开头先说我们会怎么帮顾客查包裹。']]){
@@ -522,6 +522,7 @@ extension PotetoApp {
         }
         try await check("ui.current?.mode==='service'&&ui.current.applied.also.length===1&&ui.current.chosen.length>0&&!full(ui.current).includes('[[')","public and private references remain separate from copy")
         print("SAMPLE",try await run("full(ui.current)") as? String ?? "")
+        if !reopen {try await screenshot("combined-final")}
         try await check("/查|跟进|追踪|核实/.test(full(ui.current))&&/承诺|保证|日期|到货时间|送达时间/.test(full(ui.current))","both requirements are reflected")
         guard testRewrites==(reopen ? 0:1),testInferences==0 else {throw AppIssue("unexpected extra generation")}
         try await checkedCopy()
@@ -643,7 +644,7 @@ extension PotetoApp {
         guard Paths.home.lastPathComponent.hasPrefix("polish.") else { throw AppIssue("fresh audit directory required") }
         let raw="这段随笔帮我润一润"
         let rule="保留作者说话的习惯和原有的事实。删掉没带来新信息的开场白，不要在结尾强行升华。"
-        try await check("activeEngine().provider==='bundled'&&ui.records.length===0&&ui.methods.length===1&&ui.methods[0].example","isolated fixture")
+        try await check("(needsConnection()||activeEngine().provider==='bundled')&&ui.records.length===0&&ui.methods.length===1&&ui.methods[0].example","isolated fixture")
         let peer=try Library()
         _=try peer.saveMethod(["name":"去 AI 味，保留原声","cues":"","enabled":false,"category":"polish","style":"blend","sources":[],"text":rule])
         try await act("$('methods').click()")
