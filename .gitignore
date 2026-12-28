@@ -1,0 +1,25 @@
+# Local build products and test runs
+/build/
+node_modules/
+*.app/
+*.dSYM/
+*.log
+.DS_Store
+xcuserdata/
+
+# Model weights are verified at build time
+/third_party/q4/
+*.gguf
+
+# Local configuration, credentials and history
+.env
+.env.*
+!.env.example
+auth.json
+models.json
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; font-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>言外 · 提示词编辑器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="host">
+  <main id="panel" aria-label="言外提示词编辑器">
+    <section id="composer" aria-label="提示词编辑器">
+      <header id="mast">
+        <div class="brand" aria-label="言外">
+          <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
+            <path d="M3 9.5C3 6.46 5.46 4 8.5 4h7.6L10 19.5 3 24V9.5ZM20 4h9v12.8c0 2.53-1.38 4.85-3.6 6.05L15.8 28l3.95-9H14Z"/>
+          </svg><b>言外</b>
+        </div>
+        <nav aria-label="工具">
+          <button id="new" class="navtool" hidden data-tip="新建  ⌘N" aria-label="新建提示词"><span data-icon="plus"></span><span>新建</span></button>
+          <button id="methods" class="navtool" aria-label="方法库" data-tip="我的方法与历史整理  ⌘K"><span data-icon="book"></span><span>方法库</span></button>
+          <button id="phrases" class="navtool" aria-label="常用语" data-tip="管理和插入常用语  ⌘J"><span data-icon="bookmark"></span><span>常用语</span></button>
+          <button id="history" class="navtool" aria-label="历史与收藏" data-tip="历史与收藏  ⌘Y"><span data-icon="clock"></span><span>历史</span></button>
+          <button id="prefs" class="icon" aria-label="偏好设置" data-icon="sliders" data-tip="偏好设置  ⌘,"></button>
+          <button id="dismiss" class="icon" aria-label="收起浮窗" data-icon="cross" data-tip="收起浮窗  Esc"></button>
+        </nav>
+      </header>
+      <div class="entry">
+        <div class="writing" id="paper">
+          <div class="editable" id="draft" role="textbox" tabindex="0" contenteditable="plaintext-only" aria-label="输入原话" aria-multiline="true" aria-placeholder="想让 AI 帮你做什么？" spellcheck="false" autocapitalize="off" autocorrect="off"></div>
+          <span id="hint" aria-hidden="true">想让 AI 帮你做什么？</span>
+          <button id="revise-raw" class="icon" aria-label="修改原话" data-icon="pen" data-tip="修改原话  ↑" hidden></button>
+        </div>
+        <div class="examples" id="ideas">
+          <span>试一试</span>
+          <button id="example-bug">帮我优化一下闪退<span data-icon="arrowin"></span></button>
+          <button id="example-ui">润色这篇文章<span data-icon="arrowin"></span></button>
+        </div>
+        <div id="suggest-learning" hidden>
+          <button id="open-suggestion" class="textbtn"><span data-icon="book"></span><span id="suggest-title"></span><span data-icon="right"></span></button>
+          <button id="skip-suggestion" class="icon" data-icon="cross" aria-label="暂时收起这条整理建议" data-tip="先不整理"></button>
+        </div>
+        <div id="applied-rule" hidden>
+          <span data-icon="book"></span><button id="rule-inspect" class="textbtn"></button><span id="rule-why"></span>
+          <button class="icon" id="rule-skip" aria-label="这次不用" data-icon="cross" data-tip="这次不使用此方法"></button>
+          <button id="rule-resume" class="textbtn" hidden>恢复</button>
+        </div>
+        <div id="draft-note" hidden><span id="scope-note"></span><span id="counter"></span></div>
+      </div>
+      <div id="matches" hidden>
+        <div class="matchlabels"><span id="match-versions"></span><span id="match-title"></span></div>
+        <div class="matchactions">
+          <button class="textbtn" id="reuse">看旧版</button>
+          <button class="textbtn" id="matchcopy">直接复制</button>
+          <button class="textbtn" id="refresh">生成新版</button>
+        </div>
+      </div>
+      <div id="similar" hidden>
+        <span>写过相似的</span><button id="similar-see" class="textbtn"></button>
+        <button id="similar-copy" class="icon" data-icon="copy" aria-label="复制相似提示词" data-tip="复制这条提示词"></button>
+      </div>
+      <div id="waiting" hidden>
+        <div class="breath" aria-hidden="true"><i></i><i></i><i></i></div>
+        <span class="pending" id="pending-text" role="status">正在改写…</span>
+        <button class="textbtn" id="stop"><span data-icon="stop"></span>停止</button>
+      </div>
+      <div id="generation-issue" hidden>
+        <p id="error-detail" role="alert"></p>
+        <div class="actions"><button id="fix-service" class="textbtn">模型设置</button><button id="try-offline" class="textbtn">这次用离线</button><button id="try-again" class="textbtn bright">重试</button></div>
+      </div>
+      <div id="commands">
+        <button id="technique" class="action" aria-haspopup="listbox" aria-expanded="false" aria-controls="method-list" aria-label="改写方式">
+          <span id="way-icon"></span><span id="way"></span><span data-icon="down"></span>
+        </button>
+        <button id="model-short" class="action" data-tip="切换模型"><span id="model-symbol"></span><span id="model-name"></span></button>
+        <span class="spacer"></span>
+        <button class="icon" id="mic" aria-label="语音输入" data-icon="mic" data-tip="中文听写"></button>
+        <button class="primary" id="send" aria-label="改写提示词" aria-disabled="true" data-tip="按回车改写，Shift ↵ 换行" disabled><span id="send-label">改写</span><span data-icon="enter"></span></button>
+      </div>
+      <div id="method-panel" hidden>
+        <div id="method-list" role="listbox" tabindex="0" aria-label="改写方式"></div>
+      </div>
+      <article id="result" hidden aria-labelledby="goal">
+        <div id="review">
+          <button id="reference" class="action" aria-expanded="false" aria-controls="sources"><span id="used-icon"></span><span id="used-method"></span><span data-icon="down"></span></button>
+          <button id="origin" hidden data-tip="切换生成模型"></button>
+          <span class="spacer"></span>
+          <span class="ver" id="versions" hidden>
+            <button class="icon" id="older" data-icon="left" aria-label="上一版" data-tip="上一版"></button>
+            <span id="vtext"></span>
+            <button class="icon" id="newer" data-icon="right" aria-label="下一版" data-tip="下一版"></button>
+          </span>
+          <button id="compare" class="action" aria-label="对照原话与版本" aria-pressed="false" data-tip="对照原话与不同版本"><span data-icon="compare"></span><span>对照</span></button>
+        </div>
+        <div id="spread">
+          <div id="contrast" hidden>
+            <div class="relation">
+              <button id="against-raw" aria-pressed="true">原话</button>
+              <button id="against-before" aria-pressed="false">上一版</button>
+            </div>
+            <div id="previous-copy" tabindex="0" aria-label="对照内容"></div>
+          </div>
+          <div id="reading" aria-live="polite" tabindex="0" aria-label="提示词正文">
+            <div id="compare-caption" hidden></div>
+            <h1 id="goal"></h1><p id="body"></p>
+          </div>
+        </div>
+        <div id="outcome" role="group" aria-label="用后反馈">
+          <span id="outcome-caption" role="status"></span>
+          <button id="follow-next" class="textbtn" hidden>查看试写版<span data-icon="right"></span></button>
+          <button id="mark-good" class="action" aria-pressed="false"><span data-icon="check"></span>好用</button>
+          <button id="mark-fix" class="action" aria-pressed="false"><span data-icon="adjust"></span>待改</button>
+        </div>
+        <div id="revision" hidden>
+          <div class="editable" id="rewrite" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="编辑提示词，首行为目标" aria-multiline="true" spellcheck="false"></div>
+          <div class="foot"><span id="edit-note">修改后会另存一版</span><span class="spacer"></span><button class="textbtn" id="cancel-edit">取消</button><button id="save-edit" class="primary">另存一版</button></div>
+        </div>
+        <div id="adjust" hidden>
+          <div class="writing">
+            <div class="editable" id="direction" role="textbox" tabindex="0" contenteditable="plaintext-only" aria-label="补充改写要求" aria-placeholder="还要怎么改？比如更简短，保留验收条件" aria-multiline="true" spellcheck="false"></div>
+            <span id="direction-hint" aria-hidden="true">还要怎么改？比如更简短，保留验收条件</span>
+          </div>
+          <div id="adjust-note"></div>
+          <div class="foot">
+            <button class="textbtn" id="adjust-cancel">取消</button>
+            <button class="textbtn" id="save-fix" disabled>记为待改</button>
+            <span class="spacer"></span>
+            <button id="adjust-run" class="action" disabled>仅改这次<span id="one-off-enter" data-icon="enter"></span></button>
+            <button id="for-future" class="primary" disabled>以后也用<span data-icon="right"></span></button>
+          </div>
+        </div>
+        <footer id="ops" class="foot">
+          <button id="refine" class="action" data-tip="告诉模型还要怎么改"><span data-icon="adjust"></span><span>继续改</span></button>
+          <button id="again" class="action" data-tip="重新生成  ⌘R" aria-label="重新生成"><span data-icon="refresh"></span><span>重写</span></button>
+          <span class="spacer"></span>
+          <button id="keep-rule" class="icon" aria-label="将这版整理为方法" data-icon="book" data-tip="将这版整理为方法"></button>
+          <button id="edit" class="icon" data-icon="pen" aria-label="编辑这一版" data-tip="手动编辑副本"></button>
+          <button id="fav" class="icon" data-icon="star" aria-label="收藏这一版" aria-pressed="false" data-tip="收藏"></button>
+          <button id="put" class="action" hidden><span data-icon="external"></span>填回</button>
+          <button id="copy" class="primary" aria-label="复制提示词" data-tip="复制  ⌘⇧C · 复制并收起  ⌘↵"><span data-icon="copy"></span><span>复制</span></button>
+        </footer>
+      </article>
+    </section>
+    <section id="vault" aria-label="方法库" hidden>
+      <header class="topline">
+        <button id="vault-back" class="icon" data-icon="back" aria-label="返回"></button><h2 id="vault-title">方法库</h2>
+        <div id="vault-tabs" class="switcher" role="group" aria-label="方法来源">
+          <button id="mine" aria-pressed="true">我的方法</button>
+          <button id="organize" aria-pressed="false">整理历史</button>
+          <button id="inspire" aria-pressed="false">公开方法</button>
+        </div>
+        <button id="add-method" class="action" aria-label="添加提示词"><span data-icon="plus"></span><span>新方法</span></button>
+        <button id="toggle-all" class="textbtn" hidden>全选</button>
+        <button id="editor-guidance" class="textbtn" hidden>查看依据</button>
+        <button id="restore-cancel" class="textbtn" hidden>取消</button>
+      </header>
+      <div id="browse">
+        <div id="vault-filter" class="linefield"><span data-icon="search"></span><div id="method-query" class="editable one" contenteditable="plaintext-only" role="searchbox" aria-label="搜索方法" aria-placeholder="搜名称、触发词或正文" data-empty="搜名称、触发词或正文" spellcheck="false" tabindex="0"></div>
+          <button id="clear-method-query" class="icon" data-icon="cross" aria-label="清空搜索" hidden></button>
+        </div>
+        <div id="vault-note"></div>
+        <div id="vault-list"></div>
+      </div>
+      <div id="method-form" hidden>
+        <div id="method-banner" hidden></div>
+        <div class="fieldgroup">
+          <div class="labelrow"><span class="fieldtitle" id="method-title-label">方法名称</span><span id="category-name"></span></div>
+          <div class="method-field editable one" id="method-name" role="textbox" aria-labelledby="method-title-label" aria-placeholder="比如，文章润色 · 去 AI 味" data-empty="比如，文章润色 · 去 AI 味" contenteditable="plaintext-only" tabindex="0" spellcheck="false"></div>
+        </div>
+        <div class="fieldgroup">
+          <div class="labelrow"><span class="fieldtitle" id="cue-label">触发说法</span><button id="cue-suggest" class="textbtn" hidden>填入建议</button></div>
+          <div class="method-field editable" id="method-cues" role="textbox" aria-labelledby="cue-label" aria-placeholder="润色文章，去 AI 味，改得自然一点" data-empty="用逗号分开，例如润色文章，去 AI 味" contenteditable="plaintext-only" tabindex="0" spellcheck="false"></div>
+        </div>
+        <div class="fieldgroup">
+          <div class="labelrow"><span class="fieldtitle" id="method-text-label">提示词</span>
+            <div class="switcher" role="group" aria-label="应用方式">
+              <button id="style-blend" aria-pressed="true">融入改写</button><button id="style-exact" aria-pressed="false">原文附加</button>
+            </div>
+          </div>
+          <div id="method-text" class="editable method-field" contenteditable="plaintext-only" role="textbox" aria-labelledby="method-text-label" aria-multiline="true" aria-placeholder="粘贴提示词，或者直接写下你的要求" data-empty="粘贴完整提示词，或写下以后也要遵守的要求…" tabindex="0" spellcheck="false"></div>
+          <div class="helper"><span id="style-hint"></span><span id="rule-size"></span></div>
+        </div>
+        <div id="must-group">
+          <button id="must-add" class="textbtn" aria-expanded="false" aria-controls="must-field"><span data-icon="plus"></span>必留要求</button>
+          <div id="must-field" hidden>
+            <div class="labelrow"><span id="must-label" class="fieldtitle">必留要求</span><span class="must-note">只在本机逐字附加</span><span class="spacer"></span><button id="must-fold" class="textbtn">收起</button></div>
+            <div id="method-must" class="editable method-field" contenteditable="plaintext-only" role="textbox" aria-labelledby="must-label" aria-multiline="true" aria-placeholder="写下绝不能省略的要求" data-empty="例如，保留每条引文和原来的编号。" tabindex="0" spellcheck="false"></div>
+          </div>
+        </div>
+        <div id="method-source-note" hidden></div>
+        <div id="activation">
+          <div><h3>自动应用</h3><p>匹配时会显示在原话下方，可以单次跳过。</p></div>
+          <button id="method-active" class="toggle" aria-label="自动应用" role="switch" aria-checked="true"><i></i></button>
+        </div>
+      </div>
+      <div id="trial-view" hidden>
+        <div class="trial-top">
+          <div class="trial-kicker"><span id="trial-label"></span><span class="spacer"></span>
+            <div id="trial-switch" class="ver" hidden>
+              <button class="icon" data-icon="left" id="test-prev" aria-label="上一条原话"></button>
+              <span id="trial-index"></span>
+              <button class="icon" data-icon="right" id="test-next" aria-label="下一条原话"></button>
+            </div>
+          </div>
+          <h3 id="trial-raw" tabindex="0"></h3>
+          <p id="trial-required" hidden tabindex="0"></p>
+        </div>
+        <div id="trial-pair">
+          <section><h4>原版</h4><div id="trial-before" class="trial-prose" tabindex="0" aria-label="原版提示词"></div></section>
+          <section><h4 id="trial-heading"></h4><div id="trial-after" class="trial-prose" tabindex="0" aria-labelledby="trial-heading"></div></section>
+        </div>
+        <p id="trial-tip" role="status"></p>
+      </div>
+      <div id="skill-form" hidden>
+        <span class="fieldtitle" id="skill-label">Skill 目录名</span>
+        <div class="method-field editable one" id="skill-slug" contenteditable="plaintext-only" autocapitalize="off" spellcheck="false" tabindex="0" role="textbox" aria-labelledby="skill-label"></div>
+        <p id="skill-info"></p>
+        <pre id="skill-preview" tabindex="0" aria-label="文件预览"></pre>
+      </div>
+      <div id="evidence" hidden></div>
+      <div id="gathering" hidden role="status">
+        <div class="breath" aria-hidden="true"><i></i><i></i><i></i></div><h3>正在本机提炼共同要求</h3>
+        <p>只参考你选中的稿子。整理好后，先给你看草稿。</p>
+        <button id="study-stop" class="textbtn">停止整理</button>
+      </div>
+      <footer id="vault-bottom" class="bottom">
+        <span id="vault-status"></span>
+        <button id="show-groups" class="textbtn" hidden>整理历史<span data-icon="right"></span></button>
+        <button id="from-history" class="textbtn" hidden>从全部历史选择</button>
+        <button id="learn" class="primary" hidden>提炼方法</button>
+        <div id="editor-actions" class="actions" hidden>
+          <button id="method-delete" class="icon delete" data-icon="delete" data-tip="删除方法" aria-label="删除方法"></button>
+          <button id="method-copy" class="icon" data-icon="copy" data-tip="复制方法正文" aria-label="复制方法正文"></button>
+          <button id="method-history" class="action"><span data-icon="clock"></span><span id="edition-num">版本</span></button>
+          <button id="method-skill" class="action"><span data-icon="external"></span>导出 Skill</button>
+          <span class="spacer"></span>
+          <button id="method-use" class="textbtn">本次使用</button>
+          <button id="method-test" class="action" hidden>试写对照</button>
+          <button id="method-save" class="primary" disabled>保存方法</button>
+        </div>
+        <div id="trial-actions" class="actions" hidden>
+          <button id="trial-back" class="textbtn">返回调整</button><span class="spacer"></span>
+          <button id="trial-copy" class="action" hidden><span data-icon="copy"></span>复制试写版</button>
+          <button id="trial-offline" class="action" hidden>这次用离线</button>
+          <button id="trial-go" class="primary">开始试写</button>
+          <button id="trial-stop" class="action" hidden>停止试写</button>
+          <button id="trial-accept" class="primary" hidden>采纳并更新</button>
+        </div>
+        <div class="actions" id="export-actions" hidden>
+          <button id="skill-copy" class="textbtn">复制 Markdown</button>
+          <span class="spacer"></span>
+          <button id="skill-export" class="primary">导出 SKILL.md</button>
+        </div>
+      </footer>
+      <div id="method-confirm" class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="method-confirm-title" aria-describedby="method-confirm-detail" hidden>
+        <div><h3 id="method-confirm-title"></h3><p id="method-confirm-detail"></p><div class="actions"><button class="textbtn" id="method-no">取消</button><button class="primary" id="method-yes">确认</button></div></div>
+      </div>
+    </section>
+    <section id="clips" aria-label="常用语" hidden>
+      <div class="topline"><button id="clips-back" class="icon" data-icon="back" aria-label="返回编辑器"></button><h2>常用语</h2>
+        <button id="clip-add" class="action"><span data-icon="plus"></span>新建</button></div>
+      <div id="clip-contents">
+        <div id="clip-edit" hidden>
+          <div class="editable" id="clip-field" tabindex="0" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="常用语内容" aria-multiline="true" data-empty="写下经常补充的要求…" aria-placeholder="写下经常补充的要求…"></div>
+          <div class="actions"><button id="clip-cancel" class="textbtn">取消</button><button id="clip-save" class="primary" disabled>保存</button></div>
+        </div>
+        <button id="clip-current" class="textbtn"><span data-icon="bookmark"></span>收藏这句原话</button>
+        <div id="clip-list"></div>
+        <div id="no-clips" hidden>还没有常用语。把你经常说的话留在这里。</div>
+      </div>
+      <div class="bottom"><span id="clip-status">点击常用语插入原话</span><span>仅存本机</span></div>
+    </section>
+    <section id="library" hidden aria-label="历史与收藏">
+      <div class="topline"><button id="back" class="icon" data-icon="back" aria-label="返回输入"></button><h2>我的提示词</h2>
+        <div class="switcher" role="group" aria-label="筛选历史">
+          <button id="all" aria-pressed="true">全部</button><button id="stars" aria-pressed="false">收藏</button>
+          <button id="endorsed" aria-pressed="false">好用</button><button id="followup" aria-pressed="false">待跟进</button>
+        </div>
+      </div>
+      <div id="findbar"><span data-icon="search"></span>
+        <div class="writing"><div class="editable" role="searchbox" id="search" contenteditable="plaintext-only" aria-label="搜索原话或提示词" aria-placeholder="搜原话或提示词" spellcheck="false"></div><span id="searchhint" aria-hidden="true">搜原话或提示词</span></div>
+        <button id="erase" class="icon" aria-label="清空搜索" data-icon="cross" hidden></button>
+      </div>
+      <div id="list" tabindex="-1"></div>
+      <div id="empty" hidden><h3 id="empty-title"></h3><p id="empty-detail"></p><div id="examples"></div></div>
+      <footer class="bottom"><span id="total"></span><span class="spacer"></span><button id="lib-organize" class="textbtn">整理历史</button><button id="lib-pref" class="textbtn">偏好设置</button></footer>
+    </section>
+    <section id="options" hidden aria-label="偏好设置">
+      <div class="topline"><button id="pref-back" class="icon" data-icon="back" aria-label="返回"></button><h2>偏好设置</h2><button id="close" class="icon" data-icon="cross" aria-label="隐藏浮窗"></button></div>
+      <div id="settings-content">
+        <button id="manage" class="setting"><span><span class="manage-name">生成模型</span><span id="active-model"></span></span><span data-icon="right"></span></button>
+        <div class="setting"><div><h3>唤起浮窗</h3><p>在任何应用里使用</p></div>
+          <button class="choice" id="hot" role="combobox" aria-label="全局快捷键" aria-controls="choices" aria-haspopup="listbox" aria-expanded="false"><span id="hotname"></span><span data-icon="down"></span></button>
+          <div id="choices" role="listbox" aria-label="快捷键" hidden></div>
+        </div>
+        <div class="setting"><div><h3>外观</h3></div><div id="appearance" class="switcher" role="group" aria-label="外观"><button id="auto-theme" aria-pressed="true">跟随系统</button><button id="light-theme" aria-pressed="false">浅色</button><button id="dark-theme" aria-pressed="false">深色</button></div></div>
+        <div class="setting"><div><h3>自动保存</h3><p>原话和每一版结果只存到本机</p></div><button class="toggle" id="autosave" aria-label="自动保存" role="switch" aria-checked="true"><i></i></button></div>
+        <div class="setting"><div><h3>保持置顶</h3><p>切换到其他应用时仍显示浮窗</p></div><button class="toggle" id="pin" aria-label="保持置顶" role="switch" aria-checked="false"><i></i></button></div>
+        <div class="setting"><div><h3>带入选中文字</h3><p id="access-note">快捷键唤起时读取选区，确认后才替换</p></div><button class="toggle" id="selection" aria-label="带入选中文字" role="switch" aria-checked="false"><i></i></button></div>
+        <div id="access" hidden><p>在系统的辅助功能中允许“言外”，再回到这里开启。不授权也可以复制和粘贴。</p><button id="authorize" class="textbtn bright">打开系统设置</button></div>
+        <h3 class="howto">使用方法</h3>
+        <div class="keys"><div><span>生成提示词</span><span>↵</span></div><div><span>复制并收起</span><span>⌘ ↵</span></div><div><span>查看历史</span><span>⌘ Y</span></div><div><span>取回上句原话</span><span>↑</span></div><div><span>方法库</span><span>⌘ K</span></div><div><span>常用语</span><span>⌘ J</span></div><div><span>重新生成</span><span>⌘ R</span></div><div><span>新建</span><span>⌘ N</span></div><div><span>收起浮窗</span><span>Esc</span></div></div>
+        <p class="privacy">拖动边缘可移动浮窗。点菜单栏的言外图标可再次打开。</p>
+      </div>
+      <footer class="bottom"><button id="guide" class="textbtn">关于言外</button><button id="quit" class="textbtn">退出应用</button></footer>
+    </section>
+    <section id="engines" aria-label="生成模型" hidden>
+      <div class="topline">
+        <button id="engine-back" class="icon" data-icon="back" aria-label="取消并返回"></button>
+        <h2>生成模型</h2>
+        <div class="switcher" role="group" aria-label="生成方式">
+          <button id="use-api" aria-pressed="false">模型服务</button>
+          <button id="use-device" aria-pressed="true">内置离线</button>
+        </div>
+      </div>
+      <div id="engine-scroll">
+        <div id="device-view" hidden>
+          <h3>Qwen3.5-4B</h3>
+          <p>内置 Q4_K_M 量化模型。断网也能改写，原话只在这台 Mac 上处理。生成结束后会释放模型内存。</p>
+        </div>
+        <div id="api-view">
+          <div class="fieldgroup"><span id="service-label" class="fieldtitle">服务商</span>
+            <button id="service" class="selectline" aria-haspopup="listbox" aria-expanded="false" aria-controls="engine-list" aria-labelledby="service-label service-title">
+              <span id="service-title"></span><span data-icon="down"></span></button></div>
+          <div class="fieldgroup">
+            <div class="labelrow"><span class="fieldtitle" id="model-label">模型 ID</span><button id="reload-models" class="textbtn" data-tip="从当前服务读取模型列表"><span data-icon="refresh"></span>刷新列表</button></div>
+            <div class="linefield">
+              <div id="model" class="editable one" contenteditable="plaintext-only" role="textbox" aria-labelledby="model-label" aria-placeholder="填写或选择模型 ID" data-empty="填写或选择模型 ID" spellcheck="false" autocapitalize="off" autocorrect="off"></div>
+              <button id="select-model" class="icon" data-icon="down" aria-label="选择模型" aria-haspopup="listbox" aria-controls="engine-list" aria-expanded="false"></button>
+            </div>
+          </div>
+          <div class="fieldgroup" id="go-access">
+            <div><h3>使用本机 OpenCode</h3><p id="go-note">沿用当前登录的 Go 账户，只连接官方地址。</p></div>
+            <button id="use-go" class="toggle" aria-label="使用本机 OpenCode" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div id="manual-access">
+            <div class="fieldgroup">
+              <span class="fieldtitle" id="base-label">基础地址</span>
+              <div class="linefield"><div id="base-url" class="editable one" role="textbox" contenteditable="plaintext-only" aria-labelledby="base-label" aria-placeholder="https://…/v1" data-empty="https://…/v1" spellcheck="false" autocapitalize="off" autocorrect="off"></div>
+                <button id="default-base" class="icon" data-icon="refresh" aria-label="恢复服务商默认地址" data-tip="恢复默认地址"></button>
+              </div>
+            </div>
+            <div class="fieldgroup" id="keygroup">
+              <div class="labelrow"><span class="fieldtitle" id="key-label">API Key</span>
+                <div id="remember-row"><span>存入钥匙串</span><button id="remember" class="toggle" role="switch" aria-checked="false" aria-label="将新密钥存入钥匙串"><i></i></button></div>
+              </div>
+              <div class="linefield"><div class="editable one" contenteditable="plaintext-only" id="secret" aria-labelledby="key-label" aria-describedby="key-help" role="textbox" spellcheck="false" autocapitalize="off" autocorrect="off" data-empty="粘贴密钥"></div>
+                <button id="clear-key" class="icon" aria-label="清空本次输入的密钥" data-icon="cross" hidden></button>
+              </div>
+              <p id="key-help"></p>
+            </div>
+          </div>
+          <p id="disclosure"></p>
+        </div>
+        <button id="forget-profile" class="textbtn" hidden>移除此连接</button>
+        <div id="forget-confirm" role="group" aria-label="确认移除连接" hidden>
+          <p id="forget-copy"></p><div class="actions"><button class="textbtn" id="forget-cancel">保留</button><button class="textbtn bright" id="forget-yes">确认移除</button></div>
+        </div>
+      </div>
+      <div id="service-feedback" role="status" hidden></div>
+      <footer class="bottom"><button id="verify-service" class="textbtn">测试连接</button>
+        <button id="save-service" class="textbtn bright">保存并使用</button>
+      </footer>
+      <div id="model-pick" hidden>
+        <div id="pick-head"><button id="cancel-pick" class="icon" data-icon="back" aria-label="关闭列表"></button><h3 id="pick-label"></h3></div>
+        <div class="linefield"><span data-icon="search"></span><div class="editable one" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="engine-list" aria-labelledby="pick-label" id="pick-search" contenteditable="plaintext-only" spellcheck="false" aria-placeholder="搜索" data-empty="搜索"></div></div>
+        <div id="engine-list" role="listbox" aria-labelledby="pick-label"></div>
+        <p id="no-match" hidden>没有匹配的选项</p>
+      </div>
+    </section>
+    <section id="about" hidden aria-label="关于">
+      <div class="topline"><button id="about-back" class="icon" data-icon="back" aria-label="返回偏好设置"></button><h2>关于言外</h2><span>2.1.0</span></div>
+      <div class="info"><p>输入一句话，我会把它整理成目标和可执行的要求。点结果上方的改写方式，可以看到这些改写借鉴了哪些方法。复制时只带走提示词正文。</p>
+      <p>改写思路借鉴了 Lauren Tan 公开分享的提示词和 pstack 工程方法。中文解读与编辑界面由言外独立设计。</p>
+      <button id="source-site" class="textbtn link">浏览 poteto.fyi <span data-icon="external"></span></button>
+      <p>可选择网络服务或内置 Qwen3.5-4B。在线改写会发送当前原话和改写方法，包括匹配的「融入改写」规则。「原文附加」在本机拼接。点「继续改」并生成时，还会发送选中的这一版和补充要求。其他历史和未插入的常用语留在本机。整理历史使用内置离线模型，保存方法后才会应用到新提示词。内置模型运行失败或偏离约束时，结果会标出“本地方法整理”。听写使用 macOS 本机中文语音识别。</p>
+      <p>「好用」决定同句复用的优先级。点「待改」记录反馈，选「以后也用」可在原句上试写。采纳后才会更新方法。「必留要求」只在本机逐字附加，手动复制和导出会包含这部分文字。</p>
+      <p>历史、反馈和方法保存在本机的应用支持目录，未单独加密。关掉自动保存后，主动收藏、另存、标记反馈或采纳时仍会保存相应内容。</p></div>
+    </section>
+    <div id="deletebox" class="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-copy"><div><h3 id="delete-title">删除这一版？</h3><p id="delete-copy"></p><div class="actions"><button id="no" class="textbtn">取消</button><button id="yes" class="textbtn bright">删除</button></div></div></div>
+  </main>
+  <aside id="sources" role="dialog" aria-label="改写参考" hidden><div class="pop"><h2>改写依据</h2><div id="source-list"></div><button id="source-close" class="icon" data-icon="cross" aria-label="收起参考"></button></div></aside>
+  <div id="message" role="status" aria-live="polite" hidden></div>
+  <div id="tip" role="tooltip" hidden></div>
+</div>
+<script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
+<script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="vault.js"></script><script src="feedback.js"></script><script src="ui.js"></script>
+</body></html>

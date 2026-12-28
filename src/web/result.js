@@ -1,0 +1,332 @@
+'use strict';
+let refTimer,refOpenTimer;
+function closeRefs(refocus=false){
+  clearTimeout(refTimer);clearTimeout(refOpenTimer);
+  hide('sources');ui.hoverLocked=false;
+  $('reference').setAttribute('aria-expanded','false');
+  if(refocus)$('reference').focus({preventScroll:true});
+  reflow();
+}
+function openRefs(lock=false){
+  clearTimeout(refTimer);clearTimeout(refOpenTimer);hideTip();
+  const row=ui.current;if(!row||ui.working||ui.editing||ui.adjusting||!row.refs?.length||ui.page!=='composer')return;
+  if(lock)ui.hoverLocked=true;
+  const items=$('source-list');items.replaceChildren();
+  if(row.applied){
+    const entry=textElement('div','','refitem personal-evidence');
+    entry.append(textElement('h3',row.applied.name+' · 第 '+row.applied.edition+' 版'));
+    const link=textElement('button','查看我的方法','textbtn link');link.onclick=()=>openMethodID(row.applied.id);
+    entry.append(link);items.append(entry);
+  }
+  if(row.note)items.append(textElement('p','这次补充的要求  '+row.note,'applied-note'));
+  const quoted=[];
+  for(const id of row.refs){
+    const ref=Poteto.reference(id),quote=Poteto.matchQuote(id,row,quoted);
+    if(quote)quoted.push(quote);
+    const item=document.createElement('div');item.className='refitem';
+    const title=document.createElement('h3');title.textContent=ref.title;
+    const link=document.createElement('a');link.href=ref.url;link.rel='noreferrer noopener';link.textContent=ref.source+' · '+ref.name;link.append(svg('external'));
+    link.onclick=e=>{e.preventDefault();call('open',{url:ref.url}).catch(e=>tell(err(e)))};
+    const body=document.createElement('p');body.textContent=ref.summary;
+    item.append(title,link,body);
+    if(quote){const q=document.createElement('p');q.className='quote';q.textContent='「'+quote+'」';item.append(q)}
+    items.append(item);
+  }
+  show('sources');items.scrollTop=0;$('reference').setAttribute('aria-expanded','true');
+  reflow();
+}
+function leaveRefs(){
+  clearTimeout(refOpenTimer);clearTimeout(refTimer);
+  if(!ui.hoverLocked)refTimer=setTimeout(()=>closeRefs(),180);
+}
+$('reference').addEventListener('pointerenter',e=>{
+  if(e.pointerType!=='mouse')return;
+  clearTimeout(refTimer);if($('sources').hidden)refOpenTimer=setTimeout(()=>openRefs(),200);
+});
+$('reference').addEventListener('pointerleave',leaveRefs);
+$('sources').addEventListener('pointerenter',()=>clearTimeout(refTimer));
+$('sources').addEventListener('pointerleave',leaveRefs);
+on('reference',e=>{
+  if(ui.hoverLocked){closeRefs();return}
+  openRefs(true);
+  if(e.detail===0)$('source-close').focus({preventScroll:true});
+});
+on('source-close',()=>closeRefs(true));
+document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('#sources,#reference'))closeRefs();
+});
+function setBusy(value){
+  ui.working=value;document.body.classList.toggle('busy',value);
+  $('composer').setAttribute('aria-busy',String(value));
+  $('mic').disabled=value;updateNav();
+  $('draft').setAttribute('contenteditable',value?'false':'plaintext-only');
+  $('waiting').hidden=!value;
+  if(value){closeMethods();hide('applied-rule');hide('suggest-learning');$('commands').hidden=true;hide('ideas');hide('draft-note');hide('similar');hide('matches');hide('revise-raw');$('composer').classList.remove('has-result')}
+}
+function updateDraft(raw=textIn($('draft'))){
+  const s=raw.trim();
+  if(!ui.working&&ui.issue&&s!==ui.issue){ui.issue='';ui.retry=null;hide('generation-issue')}
+  const composing=!!$('draft').dataset.composing;
+  const result=!!ui.current&&!ui.working&&!s&&!composing&&!ui.recording;
+  $('hint').hidden=!!raw||composing;
+  put('hint',ui.recording?'正在听写…':result?ui.current.raw.replace(/\s+/g,' '):'想让 AI 帮你做什么？');
+  $('draft').setAttribute('aria-placeholder',result?ui.current.raw:'想让 AI 帮你做什么？');
+  $('draft').setAttribute('aria-label',result?'输入新原话，或按上箭头修改上句':'输入原话');
+  $('revise-raw').hidden=!result;
+  const disabled=!ui.recording&&(!s||s.length>5000||ui.working||composing);
+  $('send').disabled=disabled;$('send').setAttribute('aria-disabled',String(disabled));
+  const matched=(!composing&&s&&!ui.working&&!ui.recording)?versions(Poteto.normalizeKey(s)):[];
+  const personal=drawPersonal(s,!ui.recording&&!ui.working&&!result&&!composing);
+  ui.matched=preferredVersion(matched,s,ui.method,personal);
+  const intent=drawMethod(s);
+  $('matches').hidden=!ui.matched||!!ui.issue;
+  if(personal&&s.length<=4400)hide('draft-note');
+  const fresh=ui.matched&&shouldWrite(s,ui.matched,ui.method,personal);
+  const endorsed=ui.matched?.feedback?.rating==='good'&&!fresh;
+  if(ui.matched){
+    put('match-title',ui.matched.title);
+    put('match-versions',(outcomeLabel(ui.matched)?outcomeLabel(ui.matched)+' · ':'')+'已保存 '+matched.length+' 版 · '+ago(ui.matched.created));
+    put('refresh',fresh?(intent.id==='prevent'?'防复发改写':'按新方式改写'):'生成新版');
+    $('refresh').hidden=!!fresh;
+  }
+  const label=ui.recording?'结束听写':ui.matched?fresh?(intent.id==='prevent'?'防复发改写':ui.matched.feedback?.rating==='fix'?'重新改写':'按新方式改写'):endorsed?'复用好用版':'复用上版':'改写';
+  put('send-label',label);$('send').setAttribute('aria-label',label==='改写'?'改写提示词':label);
+  $('send').dataset.tip=label+'  ↵';
+  ui.similar=(!ui.matched&&!ui.working&&!ui.issue&&!composing&&!ui.recording&&s)?localNear(s):null;
+  $('similar').hidden=!ui.similar;if(ui.similar)put('similar-see',ui.similar.raw);
+  $('result').hidden=!result;$('composer').classList.toggle('has-result',result);
+  $('commands').hidden=result||ui.working||!!ui.issue;
+  $('ideas').hidden=!!raw||result||ui.working||ui.recording||composing||!!ui.issue;
+  drawLearningSuggestion(!$('ideas').hidden);
+  $('new').hidden=!result&&!s;
+  $('technique').disabled=ui.recording;$('model-short').disabled=ui.recording;
+  updateNav();
+  if(!result)closeRefs();
+  reflow();
+}
+function renderResult(animate=false){
+  const d=ui.current;if(!d){hide('result');return}
+  put('goal',d.title);put('body',d.body);
+  $('fav').setAttribute('aria-pressed',String(!!d.star));
+  $('fav').setAttribute('aria-label',d.star?'取消收藏':'收藏这一版');$('fav').dataset.tip=d.star?'取消收藏':'收藏这一版';
+  const group=versions(d.key);
+  if(!d.id)group.unshift(d);
+  const idx=group.findIndex(x=>x===d||x.id===d.id);
+  $('versions').hidden=group.length<2;
+  put('vtext',(group.length-idx)+' / '+group.length);
+  $('older').disabled=idx<0||idx>=group.length-1;$('newer').disabled=idx<=0;
+  $('put').hidden=!ui.offer;
+  if(ui.offer)$('put').dataset.tip='填回 '+ui.offer.app+'，不发送';
+  $('reading').classList.toggle('show',animate);
+  $('goal').classList.toggle('long',d.title.length>30);
+  $('reading').scrollTop=0;
+  const m=Poteto.method(d.strategy);
+  const title=d.applied?.name||(m.id==='auto'?(titles[d.topic]||'改写依据'):m.name);
+  put('used-method',title);$('used-icon').replaceChildren(svg(d.applied||m.id==='auto'?'book':m.icon));
+  $('reference').setAttribute('aria-label',title+'，查看改写依据');
+  const note=[shortName(labelEngine(d))];
+  if(!d.id)note.push('未保存');
+  put('origin',note.join(' · '));show('origin');
+  $('origin').dataset.tip=labelEngine(d)+(d.retained&&d.mode==='service'?' · 已保留原话限制':'')+' · 切换模型';
+  $('reference').hidden=!d.refs?.length;
+  paintOutcome();paintComparison();reflow();
+}
+function view(d,animate=false,focus=true,keepCompare=false){
+  if(!d)return;
+  closeRefs();closeMethods();ui.fixedTail='';ui.current=d;ui.editing=false;ui.issue='';ui.retry=null;hide('generation-issue');
+  if(ui.adjusting)closeAdjust(false);
+  if(!keepCompare)ui.comparing=false;
+  ui.method='auto';ui.personalChoice='auto';
+  document.querySelector('.entry').inert=false;document.body.classList.remove('editing');
+  if(ui.page!=='composer')page('composer');
+  hide('revision');show('reading');show('ops');show('review');show('spread');
+  setText('draft','');updateDraft('');renderResult(animate);
+  if(focus)focusText($('draft'));
+}
+function changeVersion(delta){
+  const d=ui.current;if(!d)return;
+  const group=versions(d.key);
+  if(!d.id)group.unshift(d);
+  const idx=group.findIndex(x=>x===d||x.id===d.id);
+  const btn=$(delta>0?'older':'newer');
+  if(group[idx+delta]){
+    view(group[idx+delta],false,false,true);
+    (btn.disabled?$(delta>0?'newer':'older'):btn).focus({preventScroll:true});
+  }
+}
+async function saveResult(d){
+  const saved=await changeHistory('save',{record:d});
+  ui.records.unshift(saved);return saved;
+}
+let busyTextTimer;
+function generationError(ticket,raw,message){
+  if(ticket!==ui.ticket)return;
+  clearTimeout(busyTextTimer);ui.query='';setBusy(false);
+  ui.issue=raw;ui.retry=ui.pending;setText('draft',raw,true);updateDraft();
+  put('error-detail',message);show('generation-issue');
+  reflow();
+}
+on('try-again',()=>generate(draft(),true,false,ui.retry));
+on('try-offline',()=>generate(draft(),true,true,ui.retry));
+on('fix-service',()=>openEngines('composer'));
+async function generate(text,force=false,onceOffline=false,params=null){
+  const raw=String(text||'').trim();
+  const engine=onceOffline?builtin:activeEngine(),online=engine.provider!=='bundled';
+  if(!raw||ui.working||ui.recording){if(!raw)focusText($('draft'));return}
+  if(raw.length>5000){tell('原话超过 5000 个字符，请精简后再试');return}
+  if(ui.page!=='composer')page('composer');
+  const staged=params||(ui.issue===raw&&ui.retry)||{strategy:ui.method};
+  const options={...staged};
+  if(!Object.hasOwn(options,'personal'))options.personal=personalMatch(raw,ui.personalChoice,options.strategy)?.method||null;
+  if(ui.issue===raw)force=true;ui.issue='';hide('generation-issue');
+  ui.pending=options;ui.carry=null;
+  const key=Poteto.normalizeKey(raw),saved=versions(key);
+  const choice=preferredVersion(saved,raw,options.strategy,options.personal);
+  if(!force&&choice&&!shouldWrite(raw,choice,options.strategy,options.personal)){
+    view(choice);tell(choice.feedback?.rating==='good'?'已复用你标记好用的版本':'已复用历史版本，点「重写」可生成新版',1800);return
+  }
+  const past=[...saved];if(ui.current?.key===key&&!ui.current.id)past.unshift(ui.current);
+  const p=Poteto.plan(raw,past.map(full),past.length,options);
+  ui.query=raw;
+  const ticket=++ui.ticket;
+  closeRefs();hide('result');hide('hint');hide('matches');tell('');
+  $('reading').classList.remove('show');setBusy(true);
+  put('pending-text',(online?shortName(engine.model):'本机 Qwen')+(options.note?' 正在按补充要求改写…':p.strategy==='prevent'?' 正在梳理修复和验证条件…':' 正在改写…'));
+  setText('draft',raw);hide('hint');$('stop').focus({preventScroll:true});
+  clearTimeout(busyTextTimer);busyTextTimer=setTimeout(()=>{
+    if(ui.working&&ui.ticket===ticket)put('pending-text',online?'正在等待 '+engine.model+' 的回复…':'正在用本机模型生成，第一次会久一点…');
+  },8500);
+
+  let output='',failed=false;
+  try{
+    if(online){
+      output=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:Poteto.forService(p)});
+    }else output=await call('infer',{prompt:p.prompt,variant:p.k});
+  }catch(e){
+    if(ticket!==ui.ticket)return;
+    if(online){generationError(ticket,raw,err(e));return}
+    failed=true;
+  }
+  if(ticket!==ui.ticket)return;
+  clearTimeout(busyTextTimer);
+  let result,storageError;
+  try{
+    if(online){
+      result=Poteto.fromService(p,output.text,output.model||engine.model);
+      result.provider=engine.provider;
+    }else result=Poteto.finish(p,output);
+    if(past.some(d=>full(d)===full(result)&&d.feedback?.rating==='fix')){
+      setBusy(false);view(past.find(d=>full(d)===full(result)&&d.feedback?.rating==='fix'));
+      tell('结果与待改版相同，点「待改」可用反馈调整方法',3200);return;
+    }
+    if(past.some(d=>full(d)===full(result))){
+      setBusy(false);
+      view(past.find(d=>full(d)===full(result)));
+      tell('这次与旧版相同，已为你打开旧版');return;
+    }
+  }catch(e){
+    if(online){generationError(ticket,raw,err(e));return}
+    setBusy(false);setText('draft',raw,true);updateDraft();tell(err(e));return;
+  }
+  if(ui.config.autosave){
+    ui.saving=true;$('stop').disabled=true;
+    try{result=await saveResult(result)}catch(e){storageError=err(e)}finally{ui.saving=false;$('stop').disabled=false}
+  }
+  if(ticket!==ui.ticket)return;
+  setBusy(false);
+  view(result,true);ui.query='';
+  if(storageError)tell('未保存，请先复制。'+storageError,4000);
+  else if(failed)tell('模型未响应，已用本地方法整理',2800);
+}
+function stop(){
+  if(!ui.working||ui.saving)return;
+  ui.ticket++;clearTimeout(busyTextTimer);call('cancel').catch(()=>{});
+  const text=ui.query;ui.query='';setBusy(false);
+  if(ui.pending?.note&&ui.current){view(ui.current);adjust(ui.pending.note);tell('已停止，补充要求已保留',1400);return}
+  setText('draft',text,true);updateDraft();tell('已停止，原话已保留',1400);
+}
+async function copy(d,button,hidePanel=false){
+  if(!d)return;
+  hideTip();
+  try{
+    await call('copy',{text:full(d),dismiss:hidePanel});
+    if(hidePanel)return;
+    if(button?.id==='copy'){
+      clearTimeout(button._reset);button.replaceChildren(svg('check'),textElement('span','已复制'));
+      button.setAttribute('aria-label','已复制提示词');
+      button._reset=setTimeout(()=>{button.replaceChildren(svg('copy'),textElement('span','复制'));button.setAttribute('aria-label','复制提示词')},1200);
+      return;
+    }
+    if(button?.classList.contains('icon')){
+      clearTimeout(button._reset);button.replaceChildren(svg('check'));button.dataset.tip='已复制';
+      button._reset=setTimeout(()=>{button.replaceChildren(svg('copy'));button.dataset.tip=button.id==='copy'?'复制  ⌘⇧C':'复制提示词'},1300);
+    }
+    tell('已复制提示词',1200);
+  }catch(e){tell('复制未成功，请选中正文手动复制',2600)}
+}
+async function toggleStar(d,fromList=false){
+  if(!d)return;
+  try{
+    if(!d.id){d=await saveResult(d);ui.current=d}
+    const starred=!d.star;
+    await changeHistory('star',{id:d.id,value:starred});d.star=starred;invalidateArchive();
+    if(ui.current?.id===d.id)ui.current=d;
+    if(fromList)renderList(true);else renderResult();
+    tell(starred?'已收藏这一版':'已取消收藏',1200);
+  }catch(e){tell(err(e))}
+}
+function startEdit(){
+  if(!ui.current||ui.working||ui.adjusting)return;
+  closeRefs();ui.editing=true;document.querySelector('.entry').inert=true;document.body.classList.add('editing');
+  ui.comparing=false;hide('spread');hide('review');hide('ops');hide('origin');show('revision');updateNav();
+  const editableText=Poteto.revisionBase(ui.current);
+  ui.fixedTail=full(ui.current).slice(editableText.length);
+  put('edit-note',ui.fixedTail?'另存新版，附加规则保持原样':'修改后会另存一版');
+  setText('rewrite',editableText,true);
+  $('save-edit').disabled=true;
+}
+function cancelEdit(){if(ui.current)view(ui.current)}
+function validEdit(s){return s.trim()!==Poteto.revisionBase(ui.current)&&s.trim().length>0&&s.length<=12000}
+async function saveEdit(){
+  const s=textIn($('rewrite')).trim();
+  if(!ui.current||!validEdit(s))return;
+  const parts=s.split(/\n+/),title=parts.shift(),body=parts.join('\n').trim();
+  if(!body){tell('首行写目标，换行后再写具体要求');return}
+  if(title.length>140){tell('首行太长了，请把具体要求放到下一行');return}
+  try{
+    const d={...ui.current,title,body:body+(ui.fixedTail||''),mode:'manual',refs:[],parent:ui.current.id||''};delete d.note;
+    delete d.id;delete d.created;delete d.star;delete d.engine;delete d.retained;delete d.provider;
+    delete d.trial;delete d.feedback;
+    const next=await saveResult(d);view(next);tell('已另存为新版',1400);
+  }catch(e){tell(err(e))}
+}
+function regenerate(){
+  const d=ui.current;if(!d)return;
+  // Regeneration works from the raw sentence alone. Refinement is an explicit action.
+  const strategy=d.requestMode||'auto';
+  const active=d.applied&&ui.methods.find(x=>x.id===d.applied.id&&x.enabled);
+  const personal=active?personalMatch(d.raw,d.applied.id,strategy)?.method:null;
+  generate(d.raw,true,false,{strategy,personal});
+}
+function prefill(text,select=false){
+  if(ui.working)return;
+  if(ui.editing)cancelEdit();if(ui.adjusting)closeAdjust(false);
+  page('composer');setText('draft',text,select?'select':true);updateDraft();
+}
+async function putBack(){
+  const d=ui.current;
+  if(!d||!ui.offer)return;
+  try{
+    const ok=await call('replace',{text:full(d)});
+    ui.offer=null;hide('put');
+    if(!ok)tell('原选区已改变或不支持替换，已复制，请手动粘贴',3800);
+  }catch(e){tell(err(e))}
+}
+editable($('draft'),5000,updateDraft);
+editable($('rewrite'),12000,value=>{$('save-edit').disabled=!ui.current||!validEdit(value)});
+on('edit',startEdit);on('cancel-edit',cancelEdit);on('save-edit',saveEdit);
+on('older',()=>changeVersion(1));on('newer',()=>changeVersion(-1));
+on('fav',()=>toggleStar(ui.current));on('again',regenerate);
+on('copy',()=>copy(ui.current,$('copy')));on('put',putBack);
+on('send',()=>{if(ui.working)stop();else if(ui.recording)call('voiceStop');else if(draft())generate(draft());else focusText($('draft'))});
+on('stop',stop);on('reuse',()=>view(ui.matched));on('matchcopy',()=>copy(ui.matched,$('matchcopy')));on('refresh',()=>generate(draft(),true));

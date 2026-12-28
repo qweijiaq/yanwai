@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+ <key>CFBundleIdentifier</key><string>local.poteto.prompt</string>
+ <key>CFBundleDisplayName</key><string>言外</string>
+ <key>CFBundleName</key><string>言外</string>
+ <key>CFBundleExecutable</key><string>Yanwai</string>
+ <key>CFBundleShortVersionString</key><string>2.1.0</string>
+ <key>CFBundleVersion</key><string>11</string>
+ <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+ <key>CFBundleIconFile</key><string>Yanwai.icns</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+ <key>CFBundleLocalizations</key><array><string>zh_CN</string></array>
+ <key>LSMinimumSystemVersion</key><string>14.0</string>
+ <key>LSUIElement</key><true/>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+ <key>NSMicrophoneUsageDescription</key><string>点听写按钮时，将你说的想法转成可编辑的文字。不会保存录音。</string>
+ <key>NSSpeechRecognitionUsageDescription</key><string>用本机中文听写输入提示词。关闭听写后停止使用麦克风。</string>
+ <key>NSAccessibilityUsageDescription</key><string>仅在开启“带入选中文字”并按快捷键时读取选区，点“填回”后替换原选区。不会发送消息。</string>
+ <key>NSHumanReadableCopyright</key><string>言外 · 提示词编辑器</string>
+</dict>
+</plist>

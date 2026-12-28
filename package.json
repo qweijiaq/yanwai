@@ -1,0 +1,14 @@
+{
+  "name": "yanwai-app-checks",
+  "version": "2.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node src/tests/verify.cjs && node src/tests/services.cjs && node src/tests/intent.cjs && node src/tests/learning.cjs && node src/tests/sources.cjs && node src/tests/edges.cjs && node src/tests/feedback.cjs",
+    "test:web": "node browser-qa/test.mjs && node browser-qa/learning.mjs && node browser-qa/feedback.mjs",
+    "test:feedback": "bash src/tests/feedback-store.sh && bash src/tests/feedback.sh && bash src/tests/feedback-study.sh",
+    "test:speed": "python3 src/tests/speed.py"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
