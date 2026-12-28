@@ -20,7 +20,7 @@ enum ModelTransport {
         guard checked.base==p.base,let endpoint=URL(string:checked.base+suffix),p.provider != "bundled" else{throw AppIssue("请检查基础地址")}
         if p.auth=="opencode" && endpoint.absoluteString != ModelProfile.goURL+suffix {throw AppIssue("请使用官方 Go 地址")}
         var r=URLRequest(url:endpoint,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:listing ? 16:58)
-        r.setValue("Yanwai/2.1.0 (macOS)",forHTTPHeaderField:"User-Agent")
+        r.setValue("Yanwai/2.4.0 (macOS)",forHTTPHeaderField:"User-Agent")
         r.setValue("application/json",forHTTPHeaderField:"Accept")
         if !secret.isEmpty {
             let key=try ModelProfile.validateKey(secret)
@@ -50,8 +50,12 @@ enum ModelTransport {
             if p.provider=="openai" {body["max_completion_tokens"]=test ? 512:2200}
             else{body["max_tokens"]=test ? 256:1600}
             if ["deepseek","opencode","opencode-go"].contains(p.provider) && p.model.lowercased().contains("deepseek"){
-                body["thinking"]=["type":"disabled"]
-                if p.provider=="opencode-go"{body["temperature"]=0.35}
+                // Only the default Go profile uses adaptive reasoning. The local
+                // routing hint never becomes a field in the service request.
+                let reason = task=="rewrite" && p.provider=="opencode-go" && p.base==ModelProfile.goURL && p.model==ModelProfile.goModel && input["quick"] as? Bool != true
+                body["thinking"]=["type":reason ? "enabled":"disabled"]
+                if reason {body["max_tokens"]=4096}
+                else if p.provider=="opencode-go"{body["temperature"]=0.35}
             }
         }
         r.httpMethod="POST";r.setValue("application/json",forHTTPHeaderField:"Content-Type")

@@ -51,6 +51,7 @@ final class Library {
         try run("CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS methods(uid TEXT PRIMARY KEY, edition INTEGER NOT NULL, enabled INTEGER NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS method_edits(serial INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL REFERENCES methods(uid) ON DELETE CASCADE,edition INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(uid,edition))")
+        try run("CREATE TABLE IF NOT EXISTS method_merges(serial INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT NOT NULL, uid TEXT NOT NULL UNIQUE REFERENCES methods(uid) ON DELETE CASCADE, payload TEXT NOT NULL)")
         try run("CREATE TABLE IF NOT EXISTS version_feedback(vid TEXT PRIMARY KEY REFERENCES versions(id) ON DELETE CASCADE,rating TEXT NOT NULL CHECK(rating IN('good','fix')),note TEXT NOT NULL,updated INTEGER NOT NULL,successor TEXT REFERENCES versions(id) ON DELETE SET NULL)")
         try run("CREATE INDEX IF NOT EXISTS feedback_successor ON version_feedback(successor)")
     }
@@ -124,7 +125,7 @@ final class Library {
     func insert(_ result:Obj,trial:Bool=false) throws -> Obj {
         var d = result
         guard let key=d["key"] as? String,!key.isEmpty,let title=d["title"] as? String,!title.isEmpty,
-              let body=d["body"] as? String,!body.isEmpty,let raw=d["raw"] as? String,!raw.isEmpty,
+              let body=d["body"] as? String, (!body.isEmpty || (title.utf16.count<=160 && !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)),let raw=d["raw"] as? String,!raw.isEmpty,
               raw.utf16.count <= 5000, body.utf16.count < 48000 else { throw AppIssue("提示词缺少内容，未能保存") }
         let id = UUID().uuidString, now=Int64(Date().timeIntervalSince1970*1000)
         d["id"]=id;d["created"]=now;d["star"]=false;d.removeValue(forKey:"reason")
@@ -151,7 +152,10 @@ final class Library {
     }
 }
 
-func promptText(_ d:Obj) -> String { (d["title"] as? String ?? "")+"\n"+(d["body"] as? String ?? "") }
+func promptText(_ d:Obj) -> String {
+    let body=d["body"] as? String ?? ""
+    return (d["title"] as? String ?? "")+(body.isEmpty || body.hasPrefix("\n") ? "" : "\n")+body
+}
 
 // Keep method versions independent from prompt versions. Switching a method off is reversible.
 // Deleting the method removes its revisions. Originals in the prompt library remain independent.
@@ -159,7 +163,7 @@ extension Library {
     func methods(_ id:String?=nil)throws->[Obj]{
         var rows=[Obj]()
         let sql=id==nil ?
-            "SELECT r.data, m.enabled FROM methods m JOIN method_edits r ON r.uid=m.uid AND r.edition=m.edition ORDER BY r.serial DESC" :
+            "SELECT r.data, m.enabled FROM methods m JOIN method_edits r ON r.uid=m.uid AND r.edition=m.edition WHERE NOT EXISTS (SELECT 1 FROM method_merges a WHERE a.uid=m.uid) ORDER BY r.serial DESC" :
             "SELECT r.data, m.enabled FROM methods m JOIN method_edits r ON r.uid=m.uid WHERE m.uid=? ORDER BY r.edition DESC"
         try query(sql,id.map{[$0]} ?? []){ stmt in
             var d=try dictionary(Data(string(stmt,0).utf8))
@@ -180,6 +184,14 @@ extension Library {
         }
     }
     func saveMethod(_ obj:Obj,first:Bool=false)throws->[Obj]{
+        try committed{
+            if first,try setting("methodSeed")=="1"{return}
+            _=try appendEdition(obj,example:first)
+            if first{try set("methodSeed","1")}
+        }
+        return try methods()
+    }
+    private func appendEdition(_ obj:Obj,example:Bool=false)throws->Obj{
         func field(_ key:String,max:Int,required:Bool=true)throws->String{
             let value=(obj[key] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             guard value.utf16.count<=max, !required || !value.isEmpty else { throw AppIssue("请检查方法的名称、触发说法和正文长度") }
@@ -194,26 +206,138 @@ extension Library {
               name.rangeOfCharacter(from:.newlines)==nil,let enabled=obj["enabled"] as? Bool
         else{ throw AppIssue("这条方法的格式不完整") }
         let id=old.isEmpty ? UUID().uuidString:old
-        try committed{
-            if first,try setting("methodSeed")=="1"{return}
-            var edition=0
-            try query("SELECT edition FROM methods WHERE uid=?",[id]){stmt in edition=Int(sqlite3_column_int(stmt,0))}
-            guard (old.isEmpty && edition==0) || (!old.isEmpty && edition>0 && edition==obj["edition"] as? Int)
-            else {throw AppIssue("方法已更新，请重新打开再编辑")}
-            let next=edition+1
-            let d:Obj=["name":name,"cues":cues,"text":text,"fixed":fixed,"style":style,"category":category,"id":id,
-                       "example":first,"edition":next,"modified":Int64(Date().timeIntervalSince1970*1000),"sources":ids]
-            try run("INSERT INTO methods(uid,edition,enabled) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET edition=excluded.edition,enabled=excluded.enabled",[id,String(next),enabled ? "1":"0"])
-            try run("INSERT INTO method_edits(uid,edition,data) VALUES(?,?,?)",[id,String(next),try jsonText(d)])
-            if first{try set("methodSeed","1")}
+        var edition=0
+        try query("SELECT edition FROM methods WHERE uid=? AND uid NOT IN(SELECT uid FROM method_merges)",[id]){stmt in edition=Int(sqlite3_column_int(stmt,0))}
+        guard (old.isEmpty && edition==0) || (!old.isEmpty && edition>0 && edition==obj["edition"] as? Int)
+        else {throw AppIssue("方法已更新，请重新打开再编辑")}
+        let next=edition+1
+        let d:Obj=["name":name,"cues":cues,"text":text,"fixed":fixed,"style":style,"category":category,"id":id,
+                   "example":example,"edition":next,"modified":Int64(Date().timeIntervalSince1970*1000),"sources":ids]
+        try run("INSERT INTO methods(uid,edition,enabled) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET edition=excluded.edition,enabled=excluded.enabled",[id,String(next),enabled ? "1":"0"])
+        try run("INSERT INTO method_edits(uid,edition,data) VALUES(?,?,?)",[id,String(next),try jsonText(d)])
+        return d
+    }
+    // Archived methods keep every original edition and stay out of automatic matching.
+    private func lastMerge()throws->[Obj]{
+        var rows=[Obj]()
+        try query("SELECT payload FROM method_merges WHERE batch=(SELECT batch FROM method_merges ORDER BY serial DESC LIMIT 1) ORDER BY serial",[]){ stmt in
+            rows.append(try dictionary(Data(string(stmt,0).utf8)))
         }
-        return try methods()
+        return rows
+    }
+    func methodSnapshot()throws->Obj{
+        let last=try lastMerge()
+        return ["methods":try methods(),"undoBatch":last.first?["batch"] as? String ?? "","undoCount":last.count]
+    }
+    private func sameMethod(_ lhs:Obj,_ rhs:Obj)->Bool{
+        (lhs as NSDictionary).isEqual(to:rhs)
+    }
+    func combineMethods(_ request:Obj)throws->Obj{
+        guard request["confirmed"] as? Bool==true,let groups=request["groups"] as? [Obj],!groups.isEmpty,
+              let seen=request["snapshot"] as? [Obj] else{throw AppIssue("请先审核并确认合并")}
+        return try committed{
+            let live=try methods()
+            guard (live as NSArray).isEqual(to:seen) else{throw AppIssue("方法库已有变化，请重新总结并审核。没有写入任何改动。")}
+            var byID=[String:Obj](),used=Set<String>()
+            for m in live{
+                guard let id=m["id"] as? String,byID[id]==nil else{throw AppIssue("方法编号异常，请刷新后重试")}
+                byID[id]=m
+            }
+            let batch=UUID().uuidString
+            for group in groups{
+                guard let ids=group["ids"] as? [String],ids.count>1,let keep=byID[ids[0]],
+                      let text=group["text"] as? String,let style=keep["style"] as? String,
+                      let enabled=keep["enabled"] as? Bool else{throw AppIssue("合并范围不完整")}
+                var cues=[String](),fixed=[String](),sources=[String]()
+                for id in ids{
+                    guard used.insert(id).inserted,let m=byID[id],m["style"] as? String==style,
+                          m["enabled"] as? Bool==enabled,
+                          style != "exact" || (m["text"] as? String==text && (m["fixed"] as? String ?? "")==(keep["fixed"] as? String ?? ""))
+                    else{throw AppIssue("同一方法不能重复合并，自动匹配和原文附加方式须一致")}
+                    for part in (m["cues"] as? String ?? "").components(separatedBy:CharacterSet(charactersIn:",，、；;｜|\n")){
+                        let phrase=part.trimmingCharacters(in:.whitespacesAndNewlines)
+                        if !phrase.isEmpty && !cues.contains(phrase){cues.append(phrase)}
+                    }
+                    if let value=m["fixed"] as? String,!value.isEmpty,!fixed.contains(value){fixed.append(value)}
+                    for source in m["sources"] as? [String] ?? [] where !sources.contains(source){sources.append(source)}
+                }
+                let joined=cues.joined(separator:"，"),must=fixed.joined(separator:"\n")
+                guard group["cues"] as? String==joined,group["fixed"] as? String==must else{throw AppIssue("触发词或必留要求已变化，请重新审核")}
+                var draft=keep
+                draft["text"]=text;draft["fixed"]=must;draft["cues"]=joined;draft["sources"]=sources
+                let saved=try appendEdition(draft)
+                var current=saved;current["enabled"]=enabled
+                for id in ids.dropFirst(){
+                    let record:Obj=["batch":batch,"before":keep,"after":current,"removed":byID[id]!]
+                    try run("INSERT INTO method_merges(batch,uid,payload) VALUES(?,?,?)",[batch,id,try jsonText(record)])
+                }
+            }
+            return try methodSnapshot()
+        }
+    }
+    func undoMerge(_ batch:String)throws->Obj{
+        try committed{
+            let logs=try lastMerge()
+            guard !batch.isEmpty,logs.first?["batch"] as? String==batch else{throw AppIssue("合并记录已变化，请先刷新")}
+            var restored=Set<String>()
+            for log in logs{
+                guard let before=log["before"] as? Obj,let after=log["after"] as? Obj,let removed=log["removed"] as? Obj,
+                      let id=before["id"] as? String,let other=removed["id"] as? String,
+                      let previous=try methods(other).first,sameMethod(removed,previous)
+                else{throw AppIssue("归档方法已变化，未撤销")}
+                if restored.insert(id).inserted{
+                    guard let current=try methods(id).first,sameMethod(after,current) else{throw AppIssue("合并后方法已被修改，为保留新内容，未撤销")}
+                    var copy=before
+                    copy["edition"]=after["edition"]
+                    _=try appendEdition(copy,example:before["example"] as? Bool ?? false)
+                }
+            }
+            try run("DELETE FROM method_merges WHERE batch=?",[batch])
+            return try methodSnapshot()
+        }
+    }
+    // Only change the rows the user saw. A database import or edit between
+    // refresh and click invalidates the batch, including newly added methods.
+    func setMethodMatching(_ request:Obj)throws->Obj{
+        guard let enabled=request["enabled"] as? Bool,let all=request["all"] as? Bool,
+              let targets=request["targets"] as? [Obj],!targets.isEmpty,all || targets.count==1
+        else{throw AppIssue("请指定要更新的方法")}
+        return try committed{
+            let live=try methods(),stale=AppIssue("方法库已有变化，请刷新后再试")
+            guard !all || live.count==targets.count else{throw stale}
+            var lookup=[String:Obj]()
+            for m in live{if let id=m["id"] as? String{lookup[id]=m}}
+            var added=0
+            // Append new editions oldest first to preserve order within the batch.
+            for t in targets.reversed(){
+                guard let id=t["id"] as? String,var row=lookup.removeValue(forKey:id),
+                      row["edition"] as? Int==t["edition"] as? Int,
+                      row["enabled"] as? Bool==t["enabled"] as? Bool,
+                      row["name"] as? String==t["name"] as? String,
+                      row["category"] as? String==t["category"] as? String,
+                      (row["cues"] as? String ?? "")==(t["cues"] as? String ?? "")
+                else{throw stale}
+                let cues=(row["cues"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                if enabled && cues.isEmpty{
+                    let suggestion=(t["suggestion"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                    guard !suggestion.isEmpty else{throw AppIssue("未能推荐触发词，请先编辑方法")}
+                    row["enabled"]=true;row["cues"]=suggestion
+                    _=try appendEdition(row,example:row["example"] as? Bool ?? false)
+                    added+=1
+                }else if row["enabled"] as? Bool != enabled{
+                    try run("UPDATE methods SET enabled=? WHERE uid=?",[enabled ? "1":"0",id])
+                }
+            }
+            var snapshot=try methodSnapshot()
+            snapshot["added"]=added
+            return snapshot
+        }
     }
     func changeMethod(_ id:String,enabled:Bool?)throws->[Obj]{
         guard !id.isEmpty else{throw AppIssue("未找到该方法")}
         if let value=enabled{
-            try run("UPDATE methods SET enabled=? WHERE uid=?",[value ? "1":"0",id])
-        }else{try run("DELETE FROM methods WHERE uid=?",[id])}
+            try run("UPDATE methods SET enabled=? WHERE uid=? AND uid NOT IN(SELECT uid FROM method_merges)",[value ? "1":"0",id])
+        }else{try run("DELETE FROM methods WHERE uid=? AND uid NOT IN(SELECT uid FROM method_merges)",[id])}
         guard sqlite3_changes(db)==1 else {throw AppIssue("方法已被移除")}
         return try methods()
     }

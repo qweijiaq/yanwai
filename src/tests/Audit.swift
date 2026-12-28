@@ -41,7 +41,7 @@ extension PotetoApp {
     }
     @MainActor func checkedCopy(_ button:String="copy")async throws{
         let pb=NSPasteboard(name:.init("local.poteto.test"));pb.clearContents();pb.setString("before",forType:.string)
-        guard let expected=try await run("$('goal').textContent+'\\n'+$('body').textContent") as? String else{throw AppIssue("empty")}
+        guard let expected=try await run("$('goal').textContent+($('body').textContent?(ui.current.body.startsWith('\\n')?'\\n\\n':'\\n')+$('body').textContent:'')") as? String else{throw AppIssue("empty")}
         try await act("$('"+button+"').click()",200)
         guard expected.count>26,pb.string(forType:.string)==expected else{throw AppIssue("FAIL: clipboard differs")}
         print("PASS pasteboard matches visible text, no source text",expected.count)
@@ -61,7 +61,7 @@ extension PotetoApp {
         try await act("$('draft').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))",120)
         try await check("ui.working&&$('history').disabled&&$('mic').disabled","busy and disabled controls")
         try await screenshot("04-busy");try await waitFor("!ui.working")
-        try await check("ui.current?.mode==='model'&&/间距|留白|对比|层级/.test($('body').textContent)&&ui.records.length===1","visual redesign from bundled model")
+        try await check("ui.current?.mode==='model'&&/间距|留白|对比|层级/.test($('goal').textContent+$('body').textContent)&&!/我才能|请别只说|我就能/.test(full(ui.current))&&ui.records.length===1","visual redesign from bundled model")
         try await screenshot("05-design")
         try await checkedCopy()
         try await act("$('fav').click()");try await check("ui.current.star&&$('fav').getAttribute('aria-pressed')==='true'","favorite selected version")
@@ -229,6 +229,7 @@ extension PotetoApp {
         Task{ @MainActor in
             do{
                 try await pause(420)
+                guard !panel.isVisible && !panel.isKeyWindow && !NSApp.isActive else {throw AppIssue("Audit must run in background")}
                 switch ProcessInfo.processInfo.environment["POTETO_AUDIT"]{
                 case "cloud":try await cloudAudit(live:true)
                 case "offline-failure":try await cloudAudit(live:false)
@@ -240,6 +241,13 @@ extension PotetoApp {
                 case "features":try await featureAudit()
                 case "features-reopen":try await featuresReopen()
                 case "features-clean":try await check("ui.methods.length===0&&ui.records.length===8","removed starter stays deleted");print("FEATURES_CLEAN_OK")
+                case "review","review-reopen","review-restored":try await reviewAudit(ProcessInfo.processInfo.environment["POTETO_AUDIT"]!)
+                case "bulk","bulk-reopen":try await bulkAudit(ProcessInfo.processInfo.environment["POTETO_AUDIT"]=="bulk-reopen")
+                case "polish":try await polishAudit(false)
+                case "polish-quick":try await polishAudit(true,quick:true)
+                case "polish-live":try await polishAudit(true)
+                case "combined":try await combinedRewrite(false)
+                case "combined-reopen":try await combinedRewrite(true)
                 case "feedback":try await feedbackAudit(false)
                 case "feedback-live":try await feedbackAudit(true)
                 case "feedback-reopen":try await feedbackReopen()

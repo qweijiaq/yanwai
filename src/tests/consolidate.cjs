@@ -1,0 +1,42 @@
+const assert=require('node:assert/strict'),C=require('../web/consolidate')
+let count=0
+function test(x,label){assert.ok(x,label);count++}
+const m=(id,name,text,fields={})=>({id,name,text,cues:'写作',fixed:'',edition:1,category:'writing',style:'blend',enabled:false,...fields})
+const a=m('1','分享','先告诉读者对他有什么用。',{fixed:'不得添加引文。'})
+const b=m('2','分享稿','先告诉读者对他有什么用。',{cues:'写作，口播',fixed:a.fixed})
+const c=m('3','门店通知','写一句门店通知，说明 3 点钟以后不营业。')
+const d=m('4','门店通知文案','写一句门店通知，说明 3 点钟之后暂停营业。')
+const e=m('5','本机附加','保密文字',{style:'exact'})
+const rows=[a,b,c,d,e],raw=JSON.stringify(rows)
+const p=C.plan(rows),batch=p.batches[0]
+test(p.groups.length===4,'literal duplicates grouped')
+test(p.summary[0][1]===5,'count includes disabled and exact')
+test(p.batches.length===1&&batch.length===3,'one representative per exact cluster')
+test(!C.prompt(batch).includes(a.fixed)&&!C.prompt(batch).includes(e.text),'no verbatim or fixed text goes into inference')
+test(!C.collect(p,batch,'3,90\n3,3\nhello'),'invalid IDs ignored')
+test(C.collect(p,batch,'1,2,3'),'model cluster parsed')
+let candidates=C.finish(p)
+test(candidates.length===2,'unrelated member split off from overbroad cluster')
+const [dup,near]=candidates
+test(dup.literal&&dup.cues==='写作，口播'&&dup.fixed===a.fixed,'union retains triggers and fixed')
+test(!C.synthesis(dup)&&C.synthesis(near).includes(c.text),'only similar groups need a second pass')
+test(C.refine(near,'SKIP')===null,'full-text veto')
+test(C.refine(near,'给店里写一条暂停营业的通知。').ai===false,'numeric condition not lost')
+test(C.refine(near,'写一条通知，说明门店 3 点钟后暂停营业。').ai,'usable proposal')
+test(raw===JSON.stringify(rows),'preview cannot mutate original library')
+for(const extra of [{enabled:true},{style:'exact'}]){
+ test(!C.finish(C.plan([a,{...b,...extra}])).length,'keep activation or style separate')
+}
+test(!C.finish(C.plan([e,{...e,id:'6',text:e.text+'。'}])).length,'verbatim punctuation matters')
+const clash=C.plan([m(7,'引文','保留原文引文。'),m(8,'引文','删除原文引文。')])
+C.collect(clash,clash.batches[0],'1,2')
+test(!C.finish(clash).length,'conflicts excluded')
+const many=Array.from({length:95},(_,i)=>m(i,'日记'+i,'第'+i+'条'+String(i).repeat(80)))
+const large=C.plan(many)
+test(large.batches.length>1&&new Set(large.batches.flat().map(b=>b.index)).size===95,'all inputs scanned')
+test(C.finish(C.plan([])).length===0,'empty library')
+test(!C.finish(C.plan([{...c,name:'制定计划'},{...d,name:'事后复盘'}])).length,'different project stages stay apart')
+const list={items:[{...c,text:'1. 保留日期。\n2. 在 30 分钟内发出。'},{...d,text:'1、在 30 分钟内发送，写清日期。'}]}
+test(C.refine(list,'保留日期，在 30 分钟内发出。').ai,'list numbers may be dropped')
+test(!C.refine(list,'保留日期，在 3 分钟内发出。').ai,'do not silently shorten a deadline')
+console.log('CONSOLIDATE_OK',count)

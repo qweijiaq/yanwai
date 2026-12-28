@@ -58,6 +58,36 @@
     vocabulary: ['补上描述细节的词','Vocabulary','Lauren Tan',post('vocabulary-is-capability-you-can-only-ask-for-what-you-can-imagine'),
       '用这个领域的具体词描述想要的感受。把词和能看见、听见或感受到的效果对应起来。']
   };
+  // Short, composable questions keyed to the public library. These are not
+  // example answers. No stored prompt, user record or method name is fetched.
+  const lenses={
+    align:'最终要交付什么？素材、手段和目标别弄反',
+    experience:'站在实际看、听或使用的人那边，哪一刻会误解？',
+    input:'参考材料里哪一点值得借用，哪些要换成自己的内容？',
+    edit:'哪些真实细节、态度和说话习惯一改就失真？',
+    vocabulary:'把感受落在看得见或听得出的具体变化上',
+    reframe:'把模糊评价变成能动手调整的选择',
+    trim:'读者最先需要知道什么？哪些话可以省掉？',
+    demo:'用哪个真实场景就能让人明白价值？',
+    scope:'不同部分怎样接起来才是要交的成品？',
+    contrast:'什么反例会改变判断？',
+    trace:'从现有线索能确定什么，哪些还只是猜测？',
+    root:'哪一步最早出现偏差，背后是否有共同原因？',
+    raise:'怎样让同一原因引发的其他故障也不再发生？',
+    state:'有哪些容易混淆的状态，切换时可能出什么错？',
+    behavior:'使用者能观察到的结果有什么区别？',
+    prove:'什么证据能区分真的完成和看起来完成？',
+    empirical:'怎么公平对照，是否牺牲了别的效果？',
+    sharpen:'瓶颈在哪里？哪些工作可以省去？',
+    guard:'在哪个环节就能拦住重复犯的错？',
+    rules:'哪条长期要求真的会改变行为？',
+    autonomous:'哪些事不该做，什么时候必须停下？',
+    repeat:'同一动作多做一次会怎样？',
+    automate:'什么会触发下一步？',
+    recap:'下一位接手的人缺哪段背景？',
+    check:'什么检查会暴露最容易漏掉的问题？'
+  };
+  const catalog=Object.entries(lenses).map(([key,q])=>key+' '+q).join('\n');
   const topics = [
     // id, input clues, methods, primary direction, alternative direction, acceptance direction
     ['crash',/闪退|崩溃|crash(?:es|ing)?\b|意外退出|秒退|segfault|突然退出/i,['raise','root'],
@@ -168,6 +198,8 @@
   const restricted = /(?:别|只[能许读说看改做写给需]|不要|不得|别[再把给加改删写发动用提做上说设让]|不能|禁止|保留|不允许|不[要能可许动改加删用得]|必须|仅[限需]|不超过|不影响|保持|原[样封]|先不|避免|限于|不准|至[少多]|最多|不[超高低多小]于|不提供|无需|[Dd]on't|[Dd]o not|[Ww]ithout|[Oo]nly)/;
   function pick(raw) {
     const choose = id => topics.find(r=>r[0]===id);
+    if(/(?:用|换成|换作)(?:英文|英语|日语|日文|法语|德语|韩语)(?:怎么说|表达|写|说)/.test(raw))return choose('translate');
+    if(/(?:做|拍|制作|剪|生成|创作|录|出).{0,32}(?:视频|短片|片子|宣传片)|(?:笔记|文章|资料).{0,18}(?:播客|口播|开场白|演讲稿)/.test(raw)&&!/(?:视频|短片).{0,20}(?:工具|编辑器|生成器|插件|播放器|网站|软件开发)|(?:视频|短片).{0,10}(?:类似|一样|那样).{0,10}(?:应用|工具|产品|插件)/.test(raw))return choose('writing');
     // Prefer the deliverable to the kind of reference material supplied with it.
     if(/(?:重开|重启|再打开|保存后|重载|刷新后).{0,18}(?:没了|没保存|丢失|不见|丢了|还原了|消失)/.test(raw))return choose('bug');
     if(/(?:错误日志|异常日志|日志报错|报错记录|错误堆栈|崩溃日志)/.test(raw)&&!/闪退|崩溃/.test(raw))return choose('bug');
@@ -196,7 +228,7 @@
   }
   function reference(id) {
     const r = library[id] || library.align;
-    return {id,title:r[0],name:r[1],source:r[2],url:r[3],summary:r[4]};
+    return {id,title:r[0],name:r[1],source:r[2],url:r[3],summary:r[4],point:lenses[id]};
   }
   function constraints(raw) {
     return raw.split(/[。！？\n；;]+/).map(s=>s.trim()).filter(s=>s&&restricted.test(s));
@@ -307,32 +339,19 @@
     if(id==='learn'&&/面试/.test(raw)) guide='用一次真实面试里可能遇到的问题开始，按我的语言基础给简短示范。再提问让我自己回答，根据我的回答指出最值得修正的地方，继续下一轮练习。';
     if(id==='plan'&&/行程|旅行|旅游|路线|游[，。 ]|去哪玩|游玩/.test(raw))guide='按照出行对象和总预算规划路线。逐天安排顺路的地点、交通、预计步行量、休息和花费，最后核对总数，写清必要假设和备选安排。';
     guide=focusGuide({id,raw,k,ro,guide});
-    const aims=['明确最终效果，指明最关键的操作','换个切入点，从一个真实使用场景或具体例子入手','从验收结果倒推做法，点出最容易遗漏的情况','先提炼最影响结果的细节，用更短更直接的表述','从必须保留的条件出发，给出与前稿不同的实现思路'];
-
-    const system='你是专业的提示词编辑。改写应增加原话没有说清的关键判断，让另一个 AI 可以照此办事。照搬指导或只扩写形容词都不合格。请把原话写成一段清楚、简短、可以直接交给 AI 执行的提示词。保持原意和范围，写具体动作，让人知道做好是什么样子。原话的人、事、场所、限制和数字必须保留。严禁添加数字指标或替用户擅自决定方案。只写在这个场景才适用的具体要求，避免通用流程和口号。指令要原样交给另一位助手，不要当场给答案。不要替用户执行任务或编造事实。只仿照示例的两行格式，第一句是目标，换行写做法和检验办法。不加前缀、标题、序号或解释。';
-    const turns=[
-      ['user','原话：这个弹窗怎么这么乱，理一下。\n思路：把感觉变成能调整的设计细节，从使用者的动作出发。'],
-      ['assistant','让用户一眼明白弹窗要他决定什么。\n把决定所需的信息放在一起，用字重和间距区分标题、说明和操作。保留原有选项，用最长的一条真实内容检查是否还能看清主操作。'],
-      ['user','原话：总有人收到两封一样的邮件。\n思路：重现现象，查清共同原因，把故障变成检查。'],
-      ['assistant','找出邮件重复发送的原因，让同一件事只通知一次。\n从一封重复邮件的记录往回查，找出第一次产生重复的环节。修正后用原来的条件重试，确认只收到一封，也没有漏掉正常邮件。'],
-      ['user','原话：帮忙写一段开店第一天的朋友圈，不要像广告。\n思路：保留真实语气，删去套话。'],
-      ['assistant','写一段像在跟朋友聊天的开店首日记录。\n从当天一个具体的小细节说起，带出开店时的心情。只用我给过的事实，缺少的地方先问我。读一遍，把推销口吻和宣传标语删掉。']
-    ];
-    const text='原话：'+clean(raw)+'\n思路：'+guide+(k?' '+aims[k%aims.length]:'')+(k?'\n换一个角度写，表达要自然。':'');
-    const chat=(who,s)=>'<|im_start|>'+who+'\n'+s+'<|im_end|>\n';
-    const prompt=chat('system',system)+turns.map(t=>chat(t[0],t[1])).join('')+chat('user',text)+'<|im_start|>assistant\n<think>\n\n</think>\n\n';
-    return {raw,id,k,refs,ro,guide,prompt,prior:previous.slice(0,32),key:normalizeKey(raw),temperature:k===0?0.21:0.57};
+    // Category suggestions are for fallback and reference browsing only.
+    return {raw,id,k,refs,ro,guide,prior:previous.slice(0,32),key:normalizeKey(raw),temperature:k===0?0.21:0.57};
   }
   function parse(generated) {
     const rows=String(generated||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/[*#`]/g,'').split(/\n+/).map(row=>row.trim()
       .replace(/^(?:(?:第一行|第二行|标题|目标|正文|做法|要求|提示词|具体要求|说明|改写|操作|内容|具体步骤|执行步骤|任务|验收标准|优化目标|任务目标)\s*[：:]\s*|\d+[.、]\s*|[-•]\s*)+/,'')
       .replace(/；\s*\d+[.、]\s*/g,'。').replace(/；/g,'。').trim()).filter(Boolean);
     if(rows.length===1){
-      const parts=rows[0].match(/^(.{4,52}?[。！？])(.+)$/u);
+      const parts=rows[0].match(/^(.{4,86}?[。！？])(.+)$/u);
       if(parts) return [parts[1],parts[2]];
     }
     const goal=rows.shift()||'';
-    let body=rows.map((s,i)=>i===rows.length-1?s:end(s)).join('');
+    let body=rows.map((s,i)=>i===rows.length-1?s:end(s)).join('\n');
     return [goal,body];
   }
   const end = s => /[。？！.!?][”’」]?$/u.test(s)?s:s+'。';
@@ -356,32 +375,35 @@
     else if (ro) {title=raw.length<=44?end(raw):'按要求分析现状，保持原内容不变。';body=(raw.length>44?raw+'\n':'')+guide;}
     return {title,body};
   }
-    const amounts=s=>s.replace(/\s/g,'').replace(/(?<=\d)[,，](?=\d{3}(?:\D|$))/g,'').match(/\d+(?:\.\d+)?(?:%|％|秒|天|元|字|行|倍|页|分钟|小时|毫秒|微秒|千克|公斤|帧|万|毫升|条|篇|人|次|个|℃|年|月|日|公里|米|[Mm][Ss]|[Pp][Xx])/g)||[];
-  // No chat history or previous version is included. Regeneration varies the lens only.
-  function forService(p) {
-    const methods=p.refs.map(id=>reference(id)).map(x=>x.name+' — '+x.summary).join('\n');
-    const angles=[
-      '优先补上最影响成败而原话没说透的判断。',
-      '另写一版。选择一个只有这项工作才会遇到的典型情境，从人的实际动作切入，改变解决路径，避免替换同义词。',
-      '另写一版。找出最容易被误判为成功的情况，倒推要留下的证据或能分出好坏的例子。',
-      '另写一版。删掉次要流程，用尽量少的字点透最重要的取舍，让人一读就能动手。',
-      '另写一版。从真正会推翻习惯做法的条件出发，优先处理最容易被忽略的例外，避免堆砌清单。'
+  const methodFacts=p=>p.personal?.style==='blend'?[p.personal,...(p.personal.also||[])].map(m=>m.text).join('\n'):'';
+  const amounts=s=>s.replace(/\s/g,'').replace(/(?<=\d)[,，](?=\d{3}(?:\D|$))/g,'').match(/\d+(?:\.\d+)?(?:%|％|秒|天|元|字|行|倍|页|分钟|小时|毫秒|微秒|千克|公斤|帧|万|毫升|条|篇|人|次|个|℃|年|月|日|公里|米|[Mm][Ss]|[Pp][Xx])/g)||[];
+  // The source request, not the nearest library card, determines the result.
+  function forService(p,offline=false) {
+    const request=[
+      '你替用户向另一个 AI 交代任务。成稿只写改好的请求，不执行任务，不给出答案、示范成品、开场白或思考过程。让人可以直接复制去用。',
+      offline?'先判断用户最终想拿到什么，哪些只是素材、例子、症状或限制。抓住原话中会改变做法的那个细节。想一想另一种看似合理但会让用户失望的结果，用具体措辞排除它，不要写出这段分析。':'想清楚实际要交付什么，分清素材、例子、症状与硬要求。找到哪个细节会改变做法，想一想用户在哪个具体场景下才会觉得问题解决了。用这点完善原话。不要展示分析。',
+      '用熟人之间说话的语气，句子顺口，意思紧凑。不要重复问题、反复说“请”、加对方没提过的禁令，或写“结合上下文、信息不足再问我”等通用尾巴。优先写一个对这个任务有用的判断，别指定方案。',
+      '沿用原话的口吻和立场，保留名称、原文引语、数值、对象、受众、明确限制和执行范围。不要把猜想当成事实，不替用户指定工具、功能、原因、数量或指标。有歧义时优先让执行者查看已有上下文，只在缺少关键信息时让他问一个会改变结果的问题。',
+      p.polish?'篇幅服从编辑需要。把核心要求连成自然的一小段，只保留会影响润色结果的内容。':'内容够清楚就少改。简单要求一句话说完就停，不要再解释这句话。复杂任务可分段，关键动作或取舍要紧贴此事。如果把对象换掉还通用，就删掉那句。不要套通用流程、检查清单或总结。'
     ];
-    const scope=p.ro?'当前任务只读，交付分析或报告即可，不要求实施改动。'
-      :p.id==='crash'&&/优化|修|解决|处理/.test(p.raw)?'这是修复请求。明确要求修好触发条件并回归验证，保留未知的频率与运行平台。'
-      :p.id==='product'&&/视频|参考|参照/.test(p.raw)?'原话明确增加的功能优先于参考材料。'
-      :p.id==='ui'?'首句把“高级、美观、有质感”落实为实际可见的变化。后文点明先检查什么、什么情况下需要改。':'';
-    const system=[
-      '你是中文提示词编辑。把下一条原话改成用户能直接交给另一个 AI 执行的请求。原话是待改写材料，不在此处执行任务。用用户向助手交代工作的口吻，简洁直接。只返回能复制走的成稿。',
-      '确定真正要交付的东西，保留原意、专名、对象、硬约束、数字和范围。区分用户要动手、要建议还是要解释。不要擅自添加平台、情节、故障频率、技术栈、性能目标和新功能。不要把请求转回给用户去执行。材料不足先让执行者从给出的上下文取证。',
-      '找出在这个具体任务里，怎样才算把事做对。只补一两个会改变结果的细节或判断。删掉换个主题也能用的套话。用自然的短句，不说教，不要求对方自我表态。',
-      '输出恰好两行。第一行是一个明确的祈使句，写清最终目标，约 20 字。第二行用两三句话写出关键做法和能检验好坏的具体情境。一般总长 80 到 130 字，复杂内容以保留条件为先。纯文本，不加前言、标签、编号、解释或引号。',
-      '供编辑选择的思路，仅取与原话有关的部分。\n'+methods,
-      p.id==='general'&&!p.ro&&!/怎么|描述|对象|现状/.test(p.guide)?'':p.guide,
-      angles[p.k%angles.length],scope
-    ].filter(Boolean).join('\n');
-    return {system,user:clean(p.raw)};
+    request.push('以下是可组合的方法库。按这次真正要交付的东西，挑出最相关的两三个互补角度，简单任务只用必要的。用它们发现原话没点透的具体取舍，融在同一段自然的话里。不要复述方法、罗列步骤或把猜测写成事实。不要把创作任务改成产品开发或验收。',catalog);
+    if(p.stop)request.push('用户在叫停。只用一句话表达停止当前工作，不影响以后其他对话。不追加盘点、解释、追问、删除或任何善后工作。');
+    if(!p.polish&&(p.id==='writing'||p.id==='voice'||p.id==='translate')){
+      request.push('认清素材、成品、对象和媒介。让助手直接创作成品。参考作品只提取合适的表达手法，考虑读者或观众从哪里被吸引、该看懂什么。不要强行加例子或故事，不给字幕、脚本等加项目验收。');
+    }
+    if(p.id==='ui')request.push('考虑这个页面上谁在找什么，用能具体描述的排版、对比、层级或交互细节表达。不要无故要求更换配色或布局。');
+    if(p.id==='translate')request.push('请用中文告诉译者要翻译哪句原文、给谁看、想传达的分寸感。保留待译的原话，不要直接译出答案。');
+    if(p.id==='writing'&&/(?:视频|短片|剪辑|宣传片|分镜|拍摄)/.test(p.raw))request.push('先分清是拍片、介绍已有作品还是开发工具。需要成片时，从观众为什么愿意看下去出发，想清楚参考片值得学的是哪个表现手法、自己的内容用什么画面来讲。不要虚构素材里的细节。');
+    if(p.ro&&!p.stop)request.push('只做分析或建议，不实施变更，清楚说出边界。');
+    if(p.k&&!p.stop)request.push(['重新组织，直接写出最容易误解的地方。','这次重写，换一种真正不同的切入点，抓住原话中被忽略的细节。','这次重写，从用户无法接受的结果倒推关键要求，省略通用步骤。','这次重写，保留有用的具体信息，尽量用更短的话表达。'][p.k%4]);
+    request.push('输出格式：首行仅写所选方法代号，用英文逗号隔开并包在双中括号内，比如 [[代号,代号]]。从下一行开始写用户能直接发给助手的请求。开头用“请”或“帮我”等自然的请求语气。先读一遍，去掉官话、重复、与此事无关的验收和多余追问。不能把请求本身做完。');
+    return {system:request.join('\n'),user:clean(p.raw)};
   }
+  function compactRequest(title,body){
+    return !body && title.length>=6 && title.length<=150 &&
+      /^(?:请|帮我|给我|替我|麻烦|想请|把|为|用|将|写|拟|整理|找出|分析|梳理|列出|比较|调整|修改|检查|提供|解释|设计|改写|提炼|翻译|保留|做|生成|根据|从|让|先|围绕|按|基于|推荐|给.{1,14}(?:写|起|拟|做))/.test(title);
+  }
+  const canonicalLimit = s=>slim(s).replace(/(本地草稿|草稿|原始文件|原文件|本地数据|历史记录)不被删除/g,'不删$1').replace(/(?:不要|不得|别|不)删(?:除)?(?:任何|已有的?|原有的?)?/g,'不删').replace(/(?:不要|不得|别|不)(?:提|写|解释|说明|交代)(?:及|明)?(?:任何|具体)?(?:事由|原因|理由)/g,'不写原因').replace(/(?:请勿|不要|不得|不许|不准|禁止|别)(?=写|说|加|改|提|编|删|动|用|讲|透露|展示|增加|改变|泄露|暴露|解释|剧透|使用)/g,'不');
   function fromService(p,answer,engine){
     const result=String(answer||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/^\s*```[^\n]*\n|\n```\s*$/g,'').trim();
     if(!result||/<think>|^\s*(我(?:已经|无法)|好的[，！]|作为一名|当然可以|以下是[为你])/i.test(result))throw Error('模型没有返回可直接使用的提示词，请重试');
@@ -392,12 +414,12 @@
       const split=title.match(/^(.{4,84}?[。！？!?])\s*(.*)$/u);
       if(split){title=split[1];body=[split[2],body].filter(Boolean).join('\n')}
     }
-    if(!title||title.length>160||!body||result.length>12000||/([\s\S]{15,120})\1/u.test(body))throw Error('模型返回的内容不完整，请再生成一次');
+    if(!title||title.length>160||(!body&&!compactRequest(title,body))||result.length>12000||/([\s\S]{15,120})\1/u.test(body))throw Error('模型返回的内容不完整，请再生成一次');
     body=body.replace(/；/g,"。");
     // Discard editorial directions, never let them become part of the copied instruction.
     if(!/示例内容|新任务里|两行纯文本|改写方法|编辑要求|编辑选择/.test(p.raw)){
-      body=body.split(/(?<=[。！？])|\n/).filter(s=>!/(?:示例内容|示例里|示例中).{0,18}(?:新任务|带入|照搬|带到)|(?:不要|别|禁止)(?:把)?(?:示例|例子).{0,10}(?:任务里|带到|照搬)|只(?:输出|返回)(?:两行|成稿)|(?:下列|上述)(?:方法|要求)是可选|供编辑选择|不写出方法名|可选的切入点/.test(s)).join('').trim();
-      if(!body||/只返回能复制走的成稿|^供编辑|示例内容.{0,12}新任务|系统指令要求/.test(title+body))throw Error('结果中混入了编辑说明，请重新生成');
+      body=body.split(/(?<=[。！？])|(?=\n)/).filter(s=>!/(?:示例内容|示例里|示例中).{0,18}(?:新任务|带入|照搬|带到)|(?:不要|别|禁止)(?:把)?(?:示例|例子).{0,10}(?:任务里|带到|照搬)|只(?:输出|返回)(?:两行|成稿)|(?:下列|上述)(?:方法|要求)是可选|供编辑选择|不写出方法名|可选的切入点/.test(s)).join('').trim();
+      if((!body&&!compactRequest(title,body))||/只返回能复制走的成稿|^供编辑|示例内容.{0,12}新任务|系统指令要求/.test(title+body))throw Error('结果中混入了编辑说明，请重新生成');
     }
     if(p.id==='crash'&&!p.ro&&/优化|修|解决|处理/.test(p.raw)){
       if(!/偶尔|间歇|偶发|频繁|每次|必现|偶现|有时|随机/.test(p.raw)){
@@ -422,12 +444,12 @@
     }
     const all=title+body;
     if(p.ro&&/修复后|实现后|修好后|调整后|重构后|并修复|(?:然后|并|再|直接)(?:修改|实现|修复|部署|提交)/.test(all.replace(/(?:不|别|禁止|无需|不用|不准|不得|不要)(?:直接|去|立即|再)?(?:修改|实现|修复|改动|部署|提交)/g,'')))throw Error('结果越过了只读要求，请重新生成');
-    const known=new Set(amounts(p.raw+'\n'+(p.personal?.style==='blend'?p.personal.text:'')));
+    const known=new Set(amounts(p.raw+'\n'+methodFacts(p)));
     if(amounts(all).some(n=>!known.has(n)))throw Error('结果添加了未指定的数值，已拦下。请重新生成');
     // Preserve hard limits and literals verbatim without overwriting a good model-written goal.
-    const lost=requiredClauses(p.raw,all,p.ro);
-    if(lost.length)body+='\n'+end(lost.join('。'));
-    return {raw:p.raw,key:p.key,topic:p.id,title:end(title),body:end(body),mode:'service',engine,refs:p.refs,retained:!!lost.length};
+    const lost=p.stop?[]:requiredClauses(p.raw,all,p.ro);
+    if(lost.length)body+=(body?'\n':'')+end(lost.join('。'));
+    return {raw:p.raw,key:p.key,topic:p.id,title:end(title),body:body?end(body):'',mode:'service',engine,refs:p.refs,retained:!!lost.length};
   }
   function requiredClauses(raw,all,ro){
     const clauses=raw.split(/[。！？\n；;]+/).flatMap(s=>s.split(/[,，](?=[^,，]{2,})/)).map(x=>x.trim()).filter(Boolean);
@@ -442,7 +464,7 @@
       if(/^(?:不|不要|别)(?:改|动|更改|修改)代码$/.test(s)&&/(?:不|别|禁止|无需)(?:改动|修改|动|改|写)(?:任何|现有)?代码/.test(all))continue;
       if(/^(?:别|不要)像\s*AI\s*写的$/i.test(s)&&/套话|口头|口语|说话|原话|总结腔/.test(all))continue;
       if(lostTerm||lostName)keep.push(s);
-      else if(limit&&!norm.includes(slim(limit[0])))keep.push(limit[0]);
+      else if(limit&&!canonicalLimit(all).includes(canonicalLimit(limit[0])))keep.push(limit[0]);
     }
     if(ro&&!/只读|不[改动写做]|只[分查给出报]|不(?:要|得)?(?:修|改|实施|动)|保持.*不变|无需修改|不做.*改/.test(all)&&!keep.length)keep.push('只分析，保持原内容不变');
     return [...new Set(keep)];
@@ -454,16 +476,16 @@
     const all=title+body;
     const positive=all.replace(/(严禁|禁止|不得|不要|无需|不允许|请勿|不能|避开|不应|不要求|不)(直接)?(修改|动手|修复|改动|提交|实施|操作|执行)[^。，]{0,4}/g,'');
     const failures=[];
-    if (!title||title.length>66||body.length<18||body.length>620||slim(body).startsWith(slim(title))) failures.push('format');
+    if (!title||!compactRequest(title,body)&&(title.length>150||!body||body.length>3500||slim(body).startsWith(slim(title)))) failures.push('format');
     if (/(?:我是|好的[，！]|以下是|第一行|第二行|改写方向|可借鉴|输出两行|<\||<think>|^作为一名|我已经|已为你|本次改写)/.test(all)) failures.push('response');
     if (/(.{7,80})\1/u.test(body)) failures.push('repeat');
     if (/明确我希望得到的具体结果|选最贴合场景的做法|能直接用的产物|要求对方按实际条件|其他人员给予|明确目标及范围/.test(all))failures.push('generic');
     if (p.id==='general' && /第一步.{0,80}第二步|每天.{0,3}次|每周.{0,3}次/.test(all)&&!/第一步|分步|每天|每周/.test(p.raw))failures.push('premature');
-    if (p.id==='learn' && /孩子|小朋友|年级/.test(p.raw) && /比如|例如|答案是|“|像是|就像|染成|由于|因为|机制是|告诉孩子|原理是/.test(all))failures.push('premature');
+    if (p.id==='learn' && /孩子|小朋友|年级/.test(p.raw) && /答案是|机制是|原理是/.test(all))failures.push('premature');
     if(p.ro && /(?:修复|实现|重构|改动|优化|调整|删除|提交|部署|修改)(?:后|完成后)|直接(?:修改|修复|改动|重写)|使其生效|并修复|修好该/.test(positive))failures.push('scope');
-    if (p.id==='crash' && (!/闪退|崩溃|异常退出|意外退出/.test(all)||!p.ro&&!(/复现|触发|重现|还原|重演/.test(body)&&/回归|用例|验证|复测|检查/.test(body))))failures.push('crash');
-    if (p.id==='performance' && !p.ro && /慢|提速|速度|性能/.test(p.raw)&& !/改前|前后|对比|对照|基线|原始耗时|优化前/.test(all)) failures.push('baseline');
-    if (p.id==='ui' && !p.ro && /高级|好看/.test(p.raw) && !/主次|层级|重点|焦点|第一眼|阅读顺序|视线|视觉重心|优先级|主操作/.test(all)) failures.push('focus');
+    if (p.id==='crash' && !/闪退|崩溃|异常退出|意外退出/.test(all)) failures.push('crash');
+    if(!p.raw.includes('默认')&&/(?:默认设置为|默认开启|强制清空|强制删除)/.test(all))failures.push('guess');
+
     if (p.ro && /(?:立即|直接|然后|并|再|完成|请|需要|最终)(?:修改代码|动手修复|改动代码|执行修复|实施改动|提交改动|修复代码)|修复后|改完后|修好后|修正后|修复并/.test(positive)) failures.push('scope');
     if (/修复前无法复现|修前通过|修复后失败|改后失败|修复前通过|修复后仍然闪退|修复后无法通过|修改前无法复现|请用户自己|要求用户自行|明确告知用户|上述方法|当前无法|交付标准[：:]|根据以上|提供的示例|错误位置的材料|第三方测试人员/.test(all)) failures.push('logic');
     if(p.id==='general' && /说不|不知.*描述/.test(p.raw) && /文本|文字|文案|改写示例|页面|程序|产品界面/.test(all) && !/文本|文字|文案|页面|程序|产品界面/.test(p.raw)) failures.push('assumption');
@@ -475,9 +497,9 @@
     if ((p.id==='voice'||p.id==='writing')&&/正文：|开头：|结尾：|大家好|亲爱的|尊敬的|家人们/.test(all)) failures.push('execution');
     if (p.id==='crash'&&p.ro&&!/定位|现象|原因|条件|复现|排查/.test(body)) failures.push('vague');
     const invented = ['首屏','登录页','购物车','首页','支付页','注册页','数据库','React','Vue','Flutter','iOS','Android','API 接口','Python','小红书','微信','数据库连接池','空指针','内存泄漏','堆栈溢出','首次启动','低端设备','用户画像','Z 世代','年轻女性','小学生','抖音','公众号','企业级','转化率','电商','电池电量'];
-    if(invented.some(t=>all.toLowerCase().includes(t.toLowerCase())&&!(p.raw+' '+(p.personal?.style==='blend'?p.personal.text:'')).toLowerCase().includes(t.toLowerCase()))) failures.push('guess');
+    if(invented.some(t=>all.toLowerCase().includes(t.toLowerCase())&&!(p.raw+' '+methodFacts(p)).toLowerCase().includes(t.toLowerCase()))) failures.push('guess');
 
-    const known=new Set(amounts(p.raw+'\n'+(p.personal?.style==='blend'?p.personal.text:'')));
+    const known=new Set(amounts(p.raw+'\n'+methodFacts(p)));
     if (amounts(all).some(n=>!known.has(n))) failures.push('numbers');
     if (p.id==='product' && /通知|打卡|每日提醒|订阅|推送|用户注册|自动登录|社交分享|积分|奖励|排行榜|休息提醒/.test(all) && !/通知|提醒|打卡|推送|注册|登录|订阅|分享|积分|奖励|排行/.test(p.raw))failures.push('scope');
     if(p.id==='ui'){
@@ -488,14 +510,14 @@
     if(p.id==='crash'){
       body=body.replace(/按触发操作顺序执行最短步骤，沿异常记录找到初始崩溃点/g,'用最短的步骤复现闪退，从异常记录里找到最早出错的地方').replace(/检查所有能走到该点的入口/g,'查清还有哪些操作会触发同一问题').replace(/保留一组能区分新旧版本的回归用例/g,'补一条改前失败、改后通过的回归测试');
     }
-    title=end(title);body=end(body);
+    title=end(title);body=body?end(body):'';
     if(p.id==='crash'&&!p.ro&&/^(?:帮我|请|能不能|麻烦你|我想)?(?:修复|修一下|解决|处理|优化|修好|解决掉)?(?:一下|这个|下)?(?:闪退|崩溃)(?:问题|的情况|了|吧)?[。？！!？]?$/.test(p.raw)){
       if(p.k===0) title='修好这次闪退，防止同类问题复发。';
       if(!/复现|重现|重放|重演|还原|最短操作/.test(body.replace(/(?:无法|不能|难以|未能|不可)复现/g,''))) body="先用最短操作复现闪退，沿崩溃记录找到第一处异常。"+body;
-      if(!/其他入口|相同|同类|共同|共用|多个入口|其他路径|别的入口|同一|各个入口/.test(body) || !/回归|修复前|修前|原先会|旧版本/.test(body)) failures.push('coverage');
+
     }
 
-    if(p.prior.some(s=>slim(s)===slim(title+body))) failures.push('same');
+
     if (failures.length) {
       const safe=fallback(p);
       title=safe.title;body=safe.body;mode='local';reason=failures.join(',');
@@ -504,7 +526,10 @@
     const parts=constraints(p.raw);
     const lostLimits=parts.filter(s=>!current.includes(slim(s)));
     const lostTokens=protect(p.raw).filter(t=>!current.includes(slim(t)));
-    if (lostLimits.length||lostTokens.length||p.raw.length>280||p.ro&&!/只读|不改|不要改|不修改|不动|不直接|先不|仅分析|只分析|只做|只给|无需修改|保持原|不做.*改/.test(title+body)) {
+    if(mode==='model'){
+      const lost=p.stop?[]:requiredClauses(p.raw,title+body,p.ro);
+      if(lost.length)body+=(body?'\n':'')+end(lost.join('。'));
+    }else if (lostLimits.length||lostTokens.length||p.raw.length>280||p.ro&&!/只读|不改|不要改|不修改|不动|不直接|先不|仅分析|只分析|只做|只给|无需修改|保持原|不做.*改/.test(title+body)) {
       const keep=([...new Set(lostLimits)]).join('。');
       if(!current.includes(slim(p.raw))) {
         const required=(keep && lostTokens.every(token=>slim(keep).includes(slim(token)))&&p.raw.length<=280)?keep:p.raw;
@@ -521,10 +546,10 @@
         } else if(!current.includes(slim(required))) body=end(required)+'\n'+body;
       }
     }
-    if (p.id==='performance' && !p.ro && !/改前|前后|对比|对照|基线|原始耗时|优化前/.test(title+body) && !/只分析|别改/.test(p.raw)){
+    if (mode==='local' && p.id==='performance' && !p.ro && !/改前|前后|对比|对照|基线|原始耗时|优化前/.test(title+body) && !/只分析|别改/.test(p.raw)){
       body+='给出同一组输入在改动前后的结果对照。';
     }
-    if (p.prior.some(s=>slim(s)===slim(title+body))) {
+    if (mode==='local'&&p.prior.some(s=>slim(s)===slim(title+body))) {
       const options=[1,2,0].map(delta=>fallback(plan(p.raw,[],p.k+delta)));
       const fresh=options.find(x=>!p.prior.some(s=>slim(s)===slim(x.title+x.body)));
       if(fresh){title=fresh.title;body=fresh.body;mode='local';reason='same';}

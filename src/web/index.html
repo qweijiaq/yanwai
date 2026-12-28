@@ -46,6 +46,7 @@
           <button class="icon" id="rule-skip" aria-label="这次不用" data-icon="cross" data-tip="这次不使用此方法"></button>
           <button id="rule-resume" class="textbtn" hidden>恢复</button>
         </div>
+        <div id="rule-extra" hidden></div>
         <div id="draft-note" hidden><span id="scope-note"></span><span id="counter"></span></div>
       </div>
       <div id="matches" hidden>
@@ -156,12 +157,17 @@
         <button id="restore-cancel" class="textbtn" hidden>取消</button>
       </header>
       <div id="browse">
+        <div id="method-tools">
         <div id="vault-filter" class="linefield"><span data-icon="search"></span><div id="method-query" class="editable one" contenteditable="plaintext-only" role="searchbox" aria-label="搜索方法" aria-placeholder="搜名称、触发词或正文" data-empty="搜名称、触发词或正文" spellcheck="false" tabindex="0"></div>
           <button id="clear-method-query" class="icon" data-icon="cross" aria-label="清空搜索" hidden></button>
+        </div>
+        <button id="method-refresh" class="icon" aria-label="刷新个人方法" data-icon="refresh" data-tip="刷新个人方法  ⌘R" hidden></button>
+        <button id="method-summary" class="action" hidden>全局总结</button>
         </div>
         <div id="vault-note"></div>
         <div id="vault-list"></div>
       </div>
+      <div id="merge-view" hidden></div>
       <div id="method-form" hidden>
         <div id="method-banner" hidden></div>
         <div class="fieldgroup">
@@ -226,6 +232,13 @@
       </div>
       <footer id="vault-bottom" class="bottom">
         <span id="vault-status"></span>
+        <div id="method-bulk" role="group" aria-label="全部个人方法的自动匹配" hidden>
+          <button id="methods-enable" class="textbtn" disabled data-tip="启用全部个人方法，补齐空白触发词">全部启用</button>
+          <button id="methods-disable" class="textbtn" disabled data-tip="停用全部个人方法，保留触发词">全部停用</button>
+        </div>
+        <button id="merge-undo" class="textbtn" hidden>撤销上次合并</button>
+        <button id="merge-stop" class="textbtn" hidden>取消</button>
+        <button id="merge-apply" class="primary" hidden disabled>合并所选</button>
         <button id="show-groups" class="textbtn" hidden>整理历史<span data-icon="right"></span></button>
         <button id="from-history" class="textbtn" hidden>从全部历史选择</button>
         <button id="learn" class="primary" hidden>提炼方法</button>
@@ -370,20 +383,20 @@
       </div>
     </section>
     <section id="about" hidden aria-label="关于">
-      <div class="topline"><button id="about-back" class="icon" data-icon="back" aria-label="返回偏好设置"></button><h2>关于言外</h2><span>2.1.0</span></div>
+      <div class="topline"><button id="about-back" class="icon" data-icon="back" aria-label="返回偏好设置"></button><h2>关于言外</h2><span>2.2.0</span></div>
       <div class="info"><p>输入一句话，我会把它整理成目标和可执行的要求。点结果上方的改写方式，可以看到这些改写借鉴了哪些方法。复制时只带走提示词正文。</p>
       <p>改写思路借鉴了 Lauren Tan 公开分享的提示词和 pstack 工程方法。中文解读与编辑界面由言外独立设计。</p>
       <button id="source-site" class="textbtn link">浏览 poteto.fyi <span data-icon="external"></span></button>
-      <p>可选择网络服务或内置 Qwen3.5-4B。在线改写会发送当前原话和改写方法，包括匹配的「融入改写」规则。「原文附加」在本机拼接。点「继续改」并生成时，还会发送选中的这一版和补充要求。其他历史和未插入的常用语留在本机。整理历史使用内置离线模型，保存方法后才会应用到新提示词。内置模型运行失败或偏离约束时，结果会标出“本地方法整理”。听写使用 macOS 本机中文语音识别。</p>
+      <p>可选择网络服务或内置 Qwen3.5-4B。在线改写会发送当前原话和改写方法，包括匹配的「融入改写」规则。「原文附加」在本机拼接。点「继续改」并生成时，还会发送选中的这一版和补充要求。其他历史和未插入的常用语留在本机。整理历史使用内置离线模型，保存方法后才会应用到新提示词。本机改写偏离要求时最多重试一次，仍不合适就保留原话。听写使用 macOS 本机中文语音识别。</p>
       <p>「好用」决定同句复用的优先级。点「待改」记录反馈，选「以后也用」可在原句上试写。采纳后才会更新方法。「必留要求」只在本机逐字附加，手动复制和导出会包含这部分文字。</p>
       <p>历史、反馈和方法保存在本机的应用支持目录，未单独加密。关掉自动保存后，主动收藏、另存、标记反馈或采纳时仍会保存相应内容。</p></div>
     </section>
     <div id="deletebox" class="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-copy"><div><h3 id="delete-title">删除这一版？</h3><p id="delete-copy"></p><div class="actions"><button id="no" class="textbtn">取消</button><button id="yes" class="textbtn bright">删除</button></div></div></div>
   </main>
-  <aside id="sources" role="dialog" aria-label="改写参考" hidden><div class="pop"><h2>改写依据</h2><div id="source-list"></div><button id="source-close" class="icon" data-icon="cross" aria-label="收起参考"></button></div></aside>
+  <aside id="sources" role="dialog" aria-label="改写参考" hidden><div class="pop"><h2 id="ref-heading">改写依据</h2><div id="source-list"></div><button id="source-close" class="icon" data-icon="cross" aria-label="收起参考"></button></div></aside>
   <div id="message" role="status" aria-live="polite" hidden></div>
   <div id="tip" role="tooltip" hidden></div>
 </div>
 <script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
-<script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="vault.js"></script><script src="feedback.js"></script><script src="ui.js"></script>
+<script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="consolidate.js"></script><script src="vault.js"></script><script src="review.js"></script><script src="feedback.js"></script><script src="ui.js"></script>
 </body></html>

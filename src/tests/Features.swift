@@ -485,3 +485,205 @@ extension PotetoApp {
         print("FEEDBACK_TRANSFER_OK")
     }
 }
+
+extension PotetoApp {
+    // Opt-in only. Use a new audit directory, a generic sentence and two synthetic methods.
+    @MainActor func combinedRewrite(_ reopen:Bool) async throws {
+        guard let folder=ProcessInfo.processInfo.environment["POTETO_DATA_DIR"],folder.hasPrefix("/"),URL(fileURLWithPath:folder).lastPathComponent.hasPrefix("combined.") else {throw AppIssue("isolated test directory required")}
+        let raw="帮我写一封给顾客的回信，包裹还没到。"
+        if !reopen {
+            try await check("activeEngine().provider==='bundled'&&ui.records.length===0&&ui.methods.every(m=>m.example)","only the clean fixture")
+            try await act("""
+            (async()=>{
+              for(const [name,cues,text] of [['承诺要有依据','回信','不要承诺没有把握的到货日期。'],['先说处理办法','给顾客','开头先说我们会怎么帮顾客查包裹。']]){
+                ui.methods=await call('methodSave',{record:{name,cues,text,enabled:true,style:'blend',category:'other',sources:[]}})
+              }
+            })()
+            """)
+            try await waitFor("ui.methods.length===3")
+            try await act("$('prefs').click();$('manage').click()")
+            try await act("$('use-api').click()")
+            try await check("formData().auth==='opencode'&&form.provider.id==='opencode-go'&&textIn($('model'))==='deepseek-v4.1-flash'","official Go only")
+            try await act("$('save-service').click()",230)
+            try await act("$('pref-back').click()")
+        }
+        try await check("activeEngine().provider==='opencode-go'&&activeEngine().model==='deepseek-v4.1-flash'","Go selected")
+        try await setDraft(raw)
+        if !reopen {
+            try await check("ui.ruleMatch.method.also.length===1&&!$('rule-extra').hidden&&ui.ruleMatch.method.text==='开头先说我们会怎么帮顾客查包裹。'&&ui.ruleMatch.method.also[0].text==='不要承诺没有把握的到货日期。'","both and only the expected synthetic methods")
+            try await screenshot("combined-match")
+            try await act("$('send').click()")
+            try await check("ui.working&&$('rule-extra').hidden","no stale buttons during request")
+            try await waitFor("!ui.working",85)
+        } else {
+            try await check("ui.records.length===1&&ui.matched?.feedback?.rating==='good'","stored version restored")
+            try await act("$('send').click()")
+            try await check("!ui.working&&ui.current?.id===ui.records[0].id","reuse without delay")
+        }
+        try await check("ui.current?.mode==='service'&&ui.current.applied.also.length===1&&ui.current.chosen.length>0&&!full(ui.current).includes('[[')","public and private references remain separate from copy")
+        print("SAMPLE",try await run("full(ui.current)") as? String ?? "")
+        try await check("/查|跟进|追踪|核实/.test(full(ui.current))&&/承诺|保证|日期|到货时间|送达时间/.test(full(ui.current))","both requirements are reflected")
+        guard testRewrites==(reopen ? 0:1),testInferences==0 else {throw AppIssue("unexpected extra generation")}
+        try await checkedCopy()
+        if !reopen {
+            try await act("$('reference').click()")
+            try await check("!$('sources').hidden&&$('source-list').querySelectorAll('.personal-evidence').length===2","both versions in the method list")
+            try await screenshot("combined-result")
+            try await act("escape();$('mark-good').click()")
+        }
+        print(reopen ? "COMBINED_REOPEN_OK":"COMBINED_OK")
+    }
+}
+
+extension PotetoApp {
+    @MainActor func reviewAudit(_ phase:String)async throws{
+        guard Paths.home.lastPathComponent.hasPrefix("review.") else{throw AppIssue("isolated folder required")}
+        let peer=try Library()
+        func add(_ name:String,_ text:String,_ cue:String,_ fixed:String="")throws{
+            _=try peer.saveMethod(["name":name,"cues":cue,"style":"blend","enabled":false,"category":"writing","text":text,"fixed":fixed,"sources":[name]])
+        }
+        if phase=="review"{
+            try await check("ui.methods.length===1","clean seed")
+            let t="先写结论，再用一句话说明最重要的依据。"
+            try add("周报摘要",t,"周报","保留日期。")
+            try add("项目周报",t,"每周报告","保留编号。")
+            try await act("$('methods').click()")
+            try await waitFor("ui.methods.length===3")
+            try await check("$('vault-list').children.length===3","automatic sync on library entry")
+            try add("来信语气","给顾客回信时，开头先说明怎么查包裹，不承诺到货日期。","回信")
+            try add("包裹回信","答复顾客的包裹查询，先说查询进展，不保证具体送达时间。","包裹")
+            try await act("$('method-refresh').click()")
+            try await waitFor("ui.methods.length===5")
+            try await check("$('vault-list').children.length===5&&ui.methods.filter(m=>!m.enabled).length===4","external inserts displayed without enabling")
+            try await screenshot("refresh")
+            try await act("$('method-summary').click()")
+            try await waitFor("!$('merge-apply').hidden",150)
+            try await check("V.summary.groups.some(g=>g.literal)&&$('merge-apply').disabled&&ui.methods.length===5","summary is read only")
+            print("CANDIDATES",try await run("JSON.stringify(V.summary.groups.map(g=>[g.ids.length,g.ai,g.literal]))") as Any)
+            try await check("V.summary.groups.some(g=>g.ai)&&V.summary.failed===0","local model proposes a merged version")
+            try await screenshot("review")
+            try await act("const i=V.summary.groups.findIndex(g=>g.literal);let box=$all('.merge-group')[i];if(box.querySelector('.merge-detail').hidden)box.querySelector('.merge-heading').click();box.querySelector('.merge-check').click();$('merge-apply').click()")
+            try await check("!!V.locked&&document.activeElement.id==='method-no'","second confirmation defaults to cancel")
+            try await screenshot("confirm")
+            try await act("$('method-no').click()")
+            guard try peer.methods().count==5 else{throw AppIssue("cancel wrote data")}
+            try await act("$('merge-apply').click();$('method-yes').click()")
+            try await waitFor("ui.methods.length===4&&!V.loading",5)
+            guard try peer.methods().count==4 && testRewrites==0 else{throw AppIssue("unexpected changes")}
+            try await check("ui.methods[0].edition===2&&ui.methods[0].fixed.includes('保留编号')&&ui.methods[0].fixed.includes('保留日期')&&ui.methods.filter(m=>m.name.includes('回信')||m.name.includes('来信')).length===2","only approved group written")
+            print("REVIEW_OK")
+        }else{
+            try await act("$('methods').click()")
+            if phase=="review-reopen"{
+                try await waitFor("!$('merge-undo').hidden",4)
+                try await check("ui.methods.length===4&&ui.methods[0].cues.includes('周报')&&!ui.methods[0].enabled","reopen retains merged rule")
+                try await act("$('merge-undo').click();$('method-yes').click()")
+                try await waitFor("ui.methods.length===5&&!V.loading",5)
+                print("REVIEW_UNDO_OK")
+            }else{
+                try await check("ui.methods.length===5&&ui.methods.filter(m=>m.text.includes('先写结论')).length===2&&$('merge-undo').hidden","second reopen restored originals")
+                print("REVIEW_REOPEN_OK")
+            }
+        }
+    }
+}
+
+extension PotetoApp {
+    @MainActor func bulkAudit(_ reopen:Bool) async throws {
+        guard Paths.home.lastPathComponent.hasPrefix("bulk.") else{throw AppIssue("isolated bulk workspace required")}
+        let db=try Library()
+        if !reopen{
+            for (name,cues,cat) in [("润色随笔","","polish"),("季度简报","季度重点","writing"),("校对错别字","","writing"),("旅行计划","  ","planning")]{
+                _=try db.saveMethod(["name":name,"cues":cues,"enabled":false,"category":cat,"style":"blend","sources":[],"text":"保留原文细节。","fixed":"保留日期。"])
+            }
+        }
+        try await act("$('methods').click()")
+        try await waitFor("ui.methods.length===5",5)
+        if reopen{
+            try await check("ui.methods.every(m=>m.enabled&&m.cues)&&ui.methods.filter(m=>m.edition===2).length===3&&ui.methods.find(m=>m.name==='季度简报').cues==='季度重点'","reopen persisted recommendations and custom cues")
+            try await act("$('methods-disable').click()")
+            try await waitFor("!V.loading",4)
+            try await check("ui.methods.every(m=>!m.enabled&&m.cues)&&$('methods-disable').disabled","disable after reopening retains triggers")
+            try await act("escape()")
+            try await setDraft("润色这篇文章")
+            try await check("!ui.ruleMatch","disabled library is never auto applied")
+            print("BULK_REOPEN_OK");return
+        }
+        try await check("!$('methods-enable').disabled&&!$('methods-disable').disabled","mixed state both actions available")
+        try await screenshot("bulk-mixed")
+        try await act("$('vault-list').querySelector('.open-row').click();$('method-active').click()")
+        try await check("textIn($('method-cues')).includes('制定计划')&&V.automatic","editor fills actual field")
+        try await act("escape();$('method-yes').click()")
+        try await waitFor("V.mode==='list'&&!V.locked",4)
+        try await enter("method-query","润色随笔")
+        try await act("$('vault-list').querySelector('.toggle').click()")
+        try await waitFor("!V.loading",4)
+        try await check("ui.methods.some(m=>m.name==='润色随笔'&&m.enabled&&m.cues.includes('润色文章')&&m.edition===2)&&ui.methods.filter(m=>m.enabled).length===2","single enable persists suggested cues")
+        try await act("$('methods-enable').click()")
+        try await waitFor("!V.loading",4)
+        try await check("ui.methods.every(m=>m.enabled&&m.cues)&&$('methods-enable').disabled&&$('vault-list').children.length===1&&textIn($('method-query'))==='润色随笔'","enable all extends beyond query")
+        try await check("ui.methods.filter(m=>m.edition===2).length===3&&ui.methods.find(m=>m.name==='季度简报').cues==='季度重点'&&ui.methods.find(m=>m.name==='校对错别字').cues.includes('校对')","preserve custom cues, only create editions for empty cues")
+        try await act("$('clear-method-query').click()")
+        try await screenshot("bulk-all")
+        try await act("$('methods-disable').click()")
+        try await waitFor("!V.loading",4)
+        try await check("ui.methods.every(m=>!m.enabled&&m.cues)&&$('methods-disable').disabled&&!$('methods-enable').disabled","all off keeps cues")
+        try await screenshot("bulk-off")
+        try await act("$('methods-enable').click()")
+        try await waitFor("!V.loading",4)
+        try await check("ui.methods.every(m=>m.enabled)&&ui.methods.filter(m=>m.edition===2).length===3","repeat does not create revisions")
+        try await act("escape()");try await setDraft("润色这篇文章")
+        try await check("ui.ruleMatch?.method.name==='润色随笔'","updated methods active in composer")
+        guard testRewrites==0 && testInferences==0 else{throw AppIssue("unexpected generation")}
+        print("BULK_OK")
+    }
+
+    // Use a synthetic method and sentence only, including when testing Go.
+    @MainActor func polishAudit(_ live:Bool,quick:Bool=false) async throws {
+        guard Paths.home.lastPathComponent.hasPrefix("polish.") else { throw AppIssue("fresh audit directory required") }
+        let raw="这段随笔帮我润一润"
+        let rule="保留作者说话的习惯和原有的事实。删掉没带来新信息的开场白，不要在结尾强行升华。"
+        try await check("activeEngine().provider==='bundled'&&ui.records.length===0&&ui.methods.length===1&&ui.methods[0].example","isolated fixture")
+        let peer=try Library()
+        _=try peer.saveMethod(["name":"去 AI 味，保留原声","cues":"","enabled":false,"category":"polish","style":"blend","sources":[],"text":rule])
+        try await act("$('methods').click()")
+        try await waitFor("ui.methods.length===2")
+        try await act("$('vault-list').querySelector('.toggle').click()")
+        try await waitFor("ui.methods[0].enabled&&!V.loading")
+        try await check("ui.methods[0].cues.includes('润色文章')&&ui.methods[0].edition===2&&$('vault-status').textContent.includes('2 个自动匹配')&&$('vault-list').innerText.includes('润色文章')","enabled imported rule without cues is visible")
+        try await act("escape()")
+        if live{
+            try await act("$('prefs').click();$('manage').click()")
+            try await act("$('use-api').click()")
+            try await check("formData().auth==='opencode'&&form.provider.id==='opencode-go'&&textIn($('model'))==='deepseek-v4.1-flash'","official model only")
+            try await act("$('save-service').click()",240)
+            try await act("$('pref-back').click()")
+        }
+        try await setDraft(raw)
+        try await check("ui.ruleMatch?.method.text==="+jsonText(rule)+"&&!ui.ruleMatch.method.also&&!$('applied-rule').hidden","implicit polish trigger")
+        try await screenshot("polish-input")
+        let start=Date()
+        if quick{
+            try await act("$('send').click()")
+        }else{
+            try await act("view({raw:draft(),key:Poteto.normalizeKey(draft()),mode:'service',engine:'qa',revision:3,strategy:'auto',topic:'voice',title:'请润色附件里的随笔。',body:'',refs:['align']})")
+            try await check("!!ui.retryPersonal&&$('rule-why').innerText.includes('重写时使用')","new method disclosed before retry")
+            try await act("$('rule-skip').click()")
+            try await check("!ui.retryPersonal&&!$('rule-resume').hidden","skip prevents new sharing")
+            try await act("$('rule-resume').click()")
+            try await check("ui.retryPersonal?.text==="+jsonText(rule)+"&&ui.current.raw==="+jsonText(raw)+"&&!ui.retryPersonal.also","only intended method restored")
+            try await screenshot("polish-retry")
+            try await act("$('again').click()")
+        }
+        try await waitFor("!ui.working",140)
+        try await check("ui.current?.applied?.id===ui.methods[0].id&&ui.records.length===1&&ui.current.mode==='"+(live ? "service":"model")+"'","regenerated with intended method")
+        if quick{print("FIRST_DRAFT_MS",Int(Date().timeIntervalSince(start)*1000))}
+        guard testQuick==quick else{throw AppIssue("incorrect reasoning route")}
+        print("POLISHED",try await run("full(ui.current)") as? String ?? "")
+        try await check("!/附件|附上|上传|发来的|我提供|我贴/.test(full(ui.current))&&/语气|习惯|口吻|说话|原声|原有|文风|事实/.test(full(ui.current))&&/开[头场]|升华|拔高|总结|铺垫|套话|空话/.test(full(ui.current))","concrete editorial guidance and no invented attachment")
+        guard testRewrites==(live ? 1:0) else {throw AppIssue("unexpected online generation")}
+        try await checkedCopy()
+        try await screenshot("polish-done")
+        print("POLISH_APP_OK",live)
+    }
+}

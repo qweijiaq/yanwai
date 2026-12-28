@@ -33,6 +33,7 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
     var initialIssue:String?
     var selfTesting=false
     #if AUDIT
+    var testQuick=false
     var testRewrites=0
     var testInferences=0
     #endif
@@ -104,6 +105,7 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
         shell=Surface(frame:NSRect(origin:.zero,size:frame.size));panel.contentView=shell
         let config=WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        if selfTesting { config.preferences.inactiveSchedulingPolicy = .none }
         config.preferences.javaScriptCanOpenWindowsAutomatically=false
         config.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"poteto")
         web=WriterWebView(frame:shell.bounds,configuration:config)
@@ -193,10 +195,11 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
         hasShown=true
         event(["type":"cap","value":cap(screen)])
         resize(height:panelHeight,extra:extra)
-        if !selfTesting{NSApp.activate(ignoringOtherApps:true)}
-        if selfTesting {panel.alphaValue=0}
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(web)
+        if !selfTesting {
+            NSApp.activate(ignoringOtherApps:true)
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(web)
+        }
         event(["type":"activated","offer":(offer as Any?) ?? NSNull(),"prefs":prefs])
     }
     func dismiss(reactivate:Bool=true){
@@ -204,7 +207,7 @@ final class PotetoApp:NSObject,NSApplicationDelegate,NSWindowDelegate,WKNavigati
         event(["type":"deactivate"]);speech.finish()
         selectionTarget=nil
         panel.orderOut(nil)
-        if wasKey && reactivate,let previous=lastFocus,!previous.isTerminated,previous.processIdentifier != getpid() { previous.activate(options:[]) }
+        if !selfTesting && wasKey && reactivate,let previous=lastFocus,!previous.isTerminated,previous.processIdentifier != getpid() { previous.activate(options:[]) }
     }
     func resize(height:CGFloat,extra extraHeight:CGFloat){
         let screen=currentScreen, rect=screen.visibleFrame.insetBy(dx:9,dy:9)

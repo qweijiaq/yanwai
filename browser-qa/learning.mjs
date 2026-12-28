@@ -22,7 +22,13 @@ function bridge(o){
    const d={...o.record,id:o.record.id||'new'+(++seq),edition:1+(o.record.edition||0),modified:Date.now(),example:false}
    methods=[d,...methods.filter(x=>x.id!==d.id)];saves.push(d);return methods
   }
-  case 'methodToggle':methods=methods.map(m=>m.id===o.id?{...m,enabled:o.enabled}:m);return methods
+  case 'methodToggle':{
+   methods=methods.map(m=>{
+    const target=o.targets.find(t=>t.id===m.id)
+    return target?{...m,enabled:o.enabled,cues:m.cues||target.suggestion}:m
+   })
+   return {methods}
+  }
   case 'methodEditions':return saves.filter(m=>m.id===o.id).reverse()
   case 'methodRemove':methods=methods.filter(x=>x.id!==o.id);return methods
   case 'save':{const d={...o.record,id:'record-'+(++seq),created:Date.now(),star:false};records=[d,...records];return d}
@@ -61,6 +67,16 @@ await withBrowser(async b=>{
   test(await focus()==='draft','composer focused on opening')
   await key('Meta+k');await id('vault').waitFor()
   test(await visible('method-query')&&await visible('mine'),'Cmd K personal methods')
+  test(await id('methods-enable').isDisabled()&&await id('methods-disable').isEnabled(),'all enabled state')
+  await id('methods-disable').focus();await key('Space')
+  await p.waitForFunction(()=>!V.loading&&!ui.methods[0].enabled)
+  test(await focus()==='methods-enable'&&await id('methods-disable').isDisabled(),'keyboard toggle focuses next action')
+  await snap('bulk-off')
+  for(const w of [320,375,500,648])await shape('bulk',w)
+  await key('Enter');await p.waitForFunction(()=>!V.loading&&ui.methods[0].enabled)
+  test(await focus()==='methods-disable','all re-enabled')
+  await click('inspire');test(!await visible('method-bulk'),'public methods excluded')
+  await click('mine')
   await click('add-method');test(await focus()==='method-name'&&await id('method-save').isDisabled(),'editor focus and disabled')
   await p.keyboard.insertText('润色采访稿');await click('method-text');await p.keyboard.insertText('不要改采访原话。仅在本机附加这句。')
   await click('style-exact');test(await visible('cue-suggest')&&await id('style-exact').getAttribute('aria-pressed')==='true','cue suggestions and exact mode')

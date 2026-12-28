@@ -169,7 +169,7 @@ visibilityChanged();
 const ui={methods:[],personalChoice:'auto',ruleMatch:null,method:'auto',adjusting:false,comparing:false,compared:'raw',similar:null,clips:[],theme:'auto',page:'composer',records:[],current:null,query:'',savedOnly:false,matched:null,working:false,
   writing:false,editing:false,permission:false,viewBeforePrefs:'composer',config:{autosave:true,pin:false,selection:false,hot:0},offer:null,
   ticket:0,hoverLocked:false,hoverIn:false,hotIndex:0,remove:null,voiceBase:'',recording:false};
-const full=d=>d.title+'\n'+d.body;
+const full=d=>Poteto.promptText(d);
 function page(id){
   if(ui.recording)call('voiceStop').catch(()=>{});
   if(id!=='composer'){closeRefs();closeMethods()};

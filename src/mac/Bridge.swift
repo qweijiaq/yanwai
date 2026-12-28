@@ -62,7 +62,9 @@ extension PotetoApp {
                 ready=true;ok()
                 DispatchQueue.main.async{ [weak self] in
                     guard let self=self else{return}
-                    self.present()
+                    if self.selfTesting || !CommandLine.arguments.contains("--background"){
+                        self.present()
+                    }
                     #if AUDIT
                     if self.selfTesting{self.audit()}
                     #endif
@@ -70,12 +72,15 @@ extension PotetoApp {
             case "size":
                 if let h=obj["height"] as? Double,let e=obj["extra"] as? Double,h.isFinite,e.isFinite {resize(height:h,extra:e)}
                 ok()
+            case "methodSnapshot":ok(try db().methodSnapshot())
+            case "methodCombine":ok(try db().combineMethods(obj))
+            case "methodUndo":
+                guard obj["confirmed"] as? Bool==true else{throw AppIssue("请先确认撤销")}
+                ok(try db().undoMerge(obj["batch"] as? String ?? ""))
             case "methodSave","methodStarter":
                 guard let record=obj["record"] as? Obj else {throw AppIssue("方法内容为空")}
                 ok(try db().saveMethod(record,first:cmd=="methodStarter"))
-            case "methodToggle":
-                guard let enabled=obj["enabled"] as? Bool else {throw AppIssue("缺少启用状态")}
-                ok(try db().changeMethod(obj["id"] as? String ?? "",enabled:enabled))
+            case "methodToggle":ok(try db().setMethodMatching(obj))
             case "methodRemove":ok(try db().changeMethod(obj["id"] as? String ?? "",enabled:nil))
             case "methodEditions":ok(try db().methods(obj["id"] as? String ?? ""))
             case "exportMethod":
@@ -112,7 +117,10 @@ extension PotetoApp {
                 try engines.forget(obj["provider"] as? String ?? "");ok(settings)
             case "rewrite","models","test":
                 #if AUDIT
-                if selfTesting && cmd=="rewrite"{testRewrites+=1}
+                if selfTesting && cmd=="rewrite"{
+                    testRewrites+=1
+                    testQuick=(obj["input"] as? Obj)?["quick"] as? Bool==true
+                }
                 #endif
                 engines.request(cmd,info:obj,complete:replyHandler)
             case "infer":

@@ -58,7 +58,7 @@ function renderList(keep=false){
       const favorite=iconButton('star',d.star?'取消收藏':'收藏这一版',()=>toggleStar(d,true));
       favorite.setAttribute('aria-pressed',String(d.star));if(d.star)favorite.classList.add('starred');
       const cp=iconButton('copy','复制提示词',()=>copy(d,cp));
-      const again=iconButton('refresh','重新生成',()=>generate(d.raw,true,false,{strategy:d.requestMode||'auto',personal:d.applied&&ui.methods.some(x=>x.id===d.applied.id&&x.enabled)?personalMatch(d.raw,d.applied.id,d.requestMode||'auto')?.method:null}));
+      const again=iconButton('refresh','重新生成',()=>generate(d.raw,true,false,{strategy:d.requestMode||'auto',personal:priorPersonal(d,d.requestMode||'auto')}));
       const del=iconButton('delete','删除这一版',()=>askRemove(d,del));del.classList.add('delete');
       tools.append(favorite,again,cp,del);row.append(open,tools);fragment.append(row);
       ix.recent.set(d.id,{row,meta:open.lastElementChild});

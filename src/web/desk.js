@@ -161,7 +161,7 @@ function submitAdjust(){
   const d=ui.current,note=textIn($('direction')).trim();
   if(!d||!ui.adjusting||!note||note.length>500||ui.working)return;
   const strategy=d.strategy||'auto';
-  const opts={strategy,base:Poteto.revisionBase(d),note,parent:d.id,personal:d.applied&&ui.methods.some(x=>x.id===d.applied.id&&x.enabled)?personalMatch(d.raw,d.applied.id,strategy)?.method:null};
+  const opts={strategy,base:Poteto.revisionBase(d),note,parent:d.id,personal:priorPersonal(d,strategy)};
   closeAdjust(false);generate(d.raw,true,false,opts);
 }
 editable($('direction'),500,validateDirection);

@@ -73,6 +73,70 @@ import Foundation
         let concurrent=try store.snapshot()["revision"] as! String
         let ignored=try store.mutate(concurrent){_=try other.insert(raw);return true}
         try expect(ignored as? Bool==true,"external write during update prevents cache promotion")
+        var short=raw;short["title"]="请用一句话说明今天提前关门，别编理由。";short["body"]=""
+        let compact=try store.insert(short)
+        try expect(promptText(compact)==short["title"] as? String,"compact prompt round trip without padding")
+        short["body"]="\n\n保留标点。"
+        try expect(promptText(short)=="请用一句话说明今天提前关门，别编理由。\n\n保留标点。","local tail on a compact prompt")
+        let otherDB=try Library()
+        let baseCount=try store.methods().count
+        func extra(_ name:String,_ cues:String,_ fixed:String)throws->Obj{
+            _=try otherDB.saveMethod(["name":name,"cues":cues,"enabled":false,"style":"blend","category":"writing","text":"保留作者的口吻。","fixed":fixed,"sources":[name]])
+            return try otherDB.methods()[0]
+        }
+        let m1=try extra("第一条","润色，改稿","保留编号。"),m2=try extra("第二条","改稿，写作","不得改动引文。")
+        let mid=m1["id"] as! String,sid=m2["id"] as! String
+        let pair:Obj=["ids":[mid,sid],"text":"保留作者的口吻。","cues":"润色，改稿，写作","fixed":"保留编号。\n不得改动引文。"]
+        var req:Obj=["confirmed":false,"groups":[pair],"snapshot":try store.methods()]
+        try expect(try store.methods().count==baseCount+2,"external inserts visible")
+        try reject("requires explicit approval"){_=try store.combineMethods(req)}
+        req["confirmed"]=true
+        req["groups"]=[pair,pair]
+        try reject("reject overlap after first write"){_=try store.combineMethods(req)}
+        try expect(try otherDB.methods(mid).count==1 && otherDB.methods().count==baseCount+2,"whole merge rolled back")
+        req["groups"]=[pair]
+        _=try otherDB.changeMethod(sid,enabled:true)
+        try reject("reject stale preview on changed toggle"){_=try store.combineMethods(req)}
+        req["snapshot"]=try store.methods()
+        try reject("do not enable disabled rules"){_=try store.combineMethods(req)}
+        _=try otherDB.changeMethod(sid,enabled:false)
+        req["snapshot"]=try store.methods()
+        var missing=pair;missing["fixed"]="保留编号。";req["groups"]=[missing]
+        try reject("refuse lost fixed requirement"){_=try store.combineMethods(req)}
+        req["groups"]=[pair]
+        let oldPrompts=try store.read().count
+        let changed=try store.combineMethods(req)
+        let after=try otherDB.methods(mid)[0]
+        try expect(try otherDB.methods().count==baseCount+1 && otherDB.methods(sid).count==1 && otherDB.methods(mid).count==2,"archive source and retain both histories")
+        try expect(after["cues"] as? String=="润色，改稿，写作" && after["fixed"] as? String==pair["fixed"] as? String && after["sources"] as? [String]==["第一条","第二条"] && after["enabled"] as? Bool==false,"preserve cues, fixed, evidence and manual setting")
+        try reject("no replay"){_=try store.combineMethods(req)}
+        try reject("cannot alter archived method"){_=try store.changeMethod(sid,enabled:true)}
+        try reject("stale undo rejected"){_=try store.undoMerge("stale")}
+        let fresh=try Library()
+        _=try fresh.undoMerge(changed["undoBatch"] as! String)
+        try expect(try store.methods().count==baseCount+2 && store.methods(mid)[0]["cues"] as? String=="润色，改稿" && store.methods(mid).count==3,"undo after reopening app")
+        try expect(try store.read().count==oldPrompts,"prompt history intact")
+        req["snapshot"]=try store.methods()
+        let again=try store.combineMethods(req)
+        _=try otherDB.changeMethod(mid,enabled:true)
+        try reject("retain post-merge manual changes"){_=try store.undoMerge(again["undoBatch"] as! String)}
+        let blank=try extra("周报","","保留编号。"),uid=blank["id"] as! String
+        var targets=try store.methods()
+        for i in targets.indices{targets[i]["suggestion"]="周报"}
+        let original=try store.methods()
+        var invalidBatch=targets
+        // Reversed order makes the incorrect row fail after the first change.
+        invalidBatch[0]["edition"]=0
+        try reject("rollback stale batch"){_=try store.setMethodMatching(["enabled":true,"all":true,"targets":invalidBatch])}
+        try expect((try otherDB.methods() as NSArray).isEqual(original),"no partial state or edition on failed batch")
+        let result=try store.setMethodMatching(["enabled":true,"all":true,"targets":targets])
+        let saved=try otherDB.methods(uid)
+        try expect(saved.count==2 && saved[0]["cues"] as? String=="周报" && saved[1]["cues"] as? String=="" && saved[0]["fixed"] as? String=="保留编号。" && saved[0]["sources"] as? [String]==["周报"],"empty cues versioned, fixed and source fields preserved")
+        try expect((result["methods"] as! [Obj]).allSatisfy{$0["enabled"] as? Bool==true} && (try otherDB.methods(sid)[0]["enabled"] as? Bool)==false,"all visible enabled, archived method untouched")
+        let stale=try store.methods()
+        _=try extra("新插入","复习","")
+        try reject("do not disable across unexpected external additions"){_=try store.setMethodMatching(["enabled":false,"all":true,"targets":stale])}
+        try expect(try otherDB.methods(uid)[0]["enabled"] as? Bool==true,"external changes did not invalidate existing switch")
         print("STORE_CHECKED",n)
     }
 }

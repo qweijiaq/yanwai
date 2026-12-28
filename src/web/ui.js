@@ -156,6 +156,7 @@ function wake(event){
     document.documentElement.style.setProperty('--cap',event.value+'px');reflow();return;
   }
   if(event.type==='activated'){
+    if(ui.page==='composer'||(ui.page==='vault'&&V.mode==='list'&&V.area==='mine'))syncMethods();
     if(ui.page==='vault'){if(V.locked)$('method-no').focus();return}
     if(ui.page==='engines'){if(chooser)focusText($('pick-search'));return}
     if(ui.adjusting){focusText($('direction'));return}

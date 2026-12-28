@@ -27,8 +27,8 @@
   const writingObject=/(?:文章|文稿|稿子|稿件|原文|文字|文案|访谈|书稿|故事|小说|扩写|改稿|表达|语气|正文|这段话|文风|文本|书评|用词|语句|中文|文笔|语感|措辞)/;
   const styleKey=/润色|去(?:掉|除)?ai(?:味|痕迹)|像人写|去机味|人味|人话|改写(?:文章|文案|正文)|更?自然(?:点|些)?(?:的)?(?:文案|表达)?$|人工智能味/;
   const styleTask=s=>styleKey.test(s)||/别.{0,6}像ai|不要.{0,6}像ai|(?:稿|写|文字|表达|像人|语气|说话).{0,18}(?:自然|人味|人话|别生硬|没那么机械|少点套话|ai味|口语)/.test(s);
-  const isMeta=/(?:做|制作|生成|设计|需要|建立|推荐|开发|实现|编写|编个|搭建|写|比较|对比|创建|测试|想要|找|优化|检测|查询).{0,28}(?:润色|去(?:掉)?ai味|改写|降ai).{0,14}(?:工具|agent|智能体|插件|软件|功能|提示词|程序|产品|课程|模板|培训|技巧|检测器|脚本|测试|工作流)|(?:润色|去ai味|改写).{0,7}(?:的|该)效果(?:怎么|如何|好不好)|(?:推荐|找|整理|搜索|学|解释|讲解|科普).{0,18}(?:润色|去掉?ai味)|(?:润色|去掉?ai味).{0,12}(?:功能|模板|工具|提示词|脚本|程序|识别器|模型|技巧|插件|工作流|软件|应用|方法|产品|接口|按钮|教程|如何|的论文)|(?:翻译|译成).{0,9}(?:英文|英语|中文|法文|日语)|什么是ai味|怎么去掉?ai味|如何.{0,7}(?:润色|去掉?ai味)|(?:修复|开发|构建|实现|写个).{0,5}(?:去掉?ai味|润色).{0,7}(?:工具|功能|流程|软件)/;
-  const negative=/(?:先别|先不|不要|不需要|不希望|不用|无需|别|不必|拒绝|禁止|暂不|严禁).{0,5}(?:润色|去掉?ai味|改写|修改原文)|(?:仅|只)(?:做|要|需|需要)?(?:检查|改错字|校对|纠错|找错字|评价|分析|找问题)/;
+  const isMeta=/(?:润色|去掉?ai味).{0,8}(?:是什么意思|是指什么|什么意思)|(?:做|制作|生成|设计|需要|建立|推荐|开发|实现|编写|编个|搭建|写|比较|对比|创建|测试|想要|找|优化|检测|查询).{0,28}(?:润色|去(?:掉)?ai味|改写|降ai).{0,14}(?:工具|agent|智能体|插件|软件|功能|提示词|程序|产品|课程|模板|培训|技巧|检测器|脚本|测试|工作流)|(?:润色|去ai味|改写).{0,7}(?:的|该)效果(?:怎么|如何|好不好)|(?:推荐|找|整理|搜索|学|解释|讲解|科普).{0,18}(?:润色|去掉?ai味)|(?:润色|去掉?ai味).{0,12}(?:功能|模板|工具|提示词|脚本|程序|识别器|模型|技巧|插件|工作流|软件|应用|方法|产品|接口|按钮|教程|如何|的论文)|(?:翻译|译成).{0,9}(?:英文|英语|中文|法文|日语)|什么是ai味|怎么去掉?ai味|如何.{0,7}(?:润色|去掉?ai味)|(?:修复|开发|构建|实现|写个).{0,5}(?:去掉?ai味|润色).{0,7}(?:工具|功能|流程|软件)/;
+  const negative=/(?:别|不|不要|不用|跳过|不需要)(?:用|套用|做)?(?:去掉?|降低)ai味|(?:只|仅)(?:改|查|修正)(?:错字|错别字|标点)|(?:先别|先不|不要|不需要|不希望|不用|无需|别|不必|拒绝|禁止|暂不|严禁).{0,5}(?:润色|去掉?ai味|改写|修改原文)|(?:仅|只)(?:做|要|需|需要)?(?:检查|改错字|校对|纠错|找错字|评价|分析|找问题)/;
   function polished(t){
     const s=norm(t);
     if(isMeta.test(s)||negative.test(s))return false;
@@ -64,12 +64,47 @@
     if(/计划|规划|方案/.test(own))return 'planning';
     return categories[topic]?topic:byTopic[topic]||'other';
   }
+  // Prefer a recognizable task in the title over broad category defaults.
+  // No method body, history or online request is needed for suggestions.
+  const cueTopics=[
+    [/校对|错别字/,'校对，检查错别字，改错字'],
+    [/邮件|回信/,'改邮件，润色邮件，写回信'],
+    [/文案/,'修改文案，改文案，润色文案'],
+    [/写作风格|模仿文风/,'模仿文风，我的写作风格，按我的风格写'],
+    [/压成|压缩成/,'压缩成，压成，概括为'],
+    [/缩写|精简|改短/,'精简文字，改短，缩短篇幅'],
+    [/发帖|发布前/,'发帖前，发布前检查'],
+    [/翻译|中译|英译/,'翻译，译成，翻成'],
+    [/提纲|大纲/,'整理提纲，列提纲，列大纲'],
+    [/口述|转写|录音/,'整理口述，整理录音，转写稿'],
+    [/读书笔记|零散笔记/,'整理笔记，读书笔记，整理零散笔记'],
+    [/长文|长篇摘要/,'总结长文，总结文章，概括全文'],
+    [/收藏/,'整理收藏，整理书签'],
+    [/事实核查|核实来源/,'事实核查，核实信息，核查来源'],
+    [/利弊|选型/,'比较方案，对比方案，分析利弊'],
+    [/复盘/,'复盘，回顾得失'],
+    [/任务拆解|拆解.*任务/,'拆解任务，拆分任务，分解任务'],
+    [/计划.*漏洞|风险评估/,'检查计划，计划漏洞，评估风险'],
+    [/学习教练|学习导师/,'学习教练，学习导师，陪我学习'],
+    [/故事|寓言/,'讲故事，写故事，用故事，寓言'],
+    [/拓展认知|认知训练/,'拓展认知，认知训练'],
+    [/学习路线|学习计划/,'制定学习计划，学习路线，学习路径'],
+    [/外语|口语练习/,'练习外语，口语练习，学外语'],
+    [/费曼/,'费曼法，费曼学习，教会别人'],
+    [/大白话|通俗解释/,'大白话，通俗解释，通俗易懂'],
+    [/解释.*概念/,'解释概念，解释一下，讲清概念']
+  ];
   function suggestCues(name,category){
+    const topic=cueTopics.find(([re])=>re.test(name));
+    if(topic&&category!=='polish'&&category!=='repair')return topic[1];
     const keyed=({polish:'润色文章，去 AI 味，润色稿子，改得自然',repair:'修复 Bug，修复闪退，防止复发',notes:'整理笔记，读书笔记，提炼要点，总结资料'})[category];
     const label=(name||'').replace(/^(我的|通用|有关|自定义|专用)+/,'').replace(/(提示词|规范|方法|偏好|要求|规则|技巧|风格|模版|模板|习惯)+$/,'').trim();
     const suggested=keyed||categories[category]?.[1]||'';
-    if(!suggested&&label.length>=2&&label.length<=42)return label;
-    return suggested;
+    if(suggested)return suggested;
+    const title=label.replace(/^(?:让\s*AI\s*(?:帮你|当你的|来)?|帮我|你的|我的|先)/i,'').split(/[：:，、]/)[0].trim();
+    if(norm(title).length>=2)return title;
+    const fallback=(name||'').trim();
+    return fallback?'使用'+fallback:'';
   }
   const fullMethod=m=>[m.text?.trim(),m.fixed?.trim()].filter(Boolean).join('\n\n');
   const localTail=m=>m.style==='exact'?fullMethod(m):(m.fixed||'').trim();
@@ -88,13 +123,20 @@
   }
   // Reuse normalized phrases until the user edits their trigger text.
   const phraseCache=new WeakMap();
-  function triggerPhrases(m){
-    const cached=phraseCache.get(m);
-    if(cached?.value===m.cues&&cached)return cached.keys;
-    const keys=cues(m.cues).map(k=>[k,norm(k)]).filter(([,t])=>t.length>=2);
-    phraseCache.set(m,{value:m.cues,keys});return keys;
+  // Imported methods can be enabled by the switch without visiting the editor.
+  // Derive the same suggestions as the editor, without modifying the saved rule.
+  function effectiveCues(m){
+    if(m.cues?.trim())return m.cues;
+    if(!m.enabled)return '';
+    return suggestCues(m.name,m.category);
   }
-  function choose(raw,rules,selected='auto'){
+  function triggerPhrases(m){
+    const value=effectiveCues(m),cached=phraseCache.get(m);
+    if(cached?.value===value)return cached.keys;
+    const keys=cues(value).map(k=>[k,norm(k)]).filter(([,t])=>t.length>=2);
+    phraseCache.set(m,{value,keys});return keys;
+  }
+  function choose(raw,rules,selected='auto',eligible=()=>true){
     if(!raw?.trim()||selected==='off'||!rules?.length)return null;
     const lead=instruction(raw).slice(0,420);
     const s=norm(lead),simple=s.replace(/这篇|这份|这段|这次|下面的?|这部分|一下子?|一篇|这封|给我|帮我|下列|一下|这个|里面的/g,'');
@@ -115,9 +157,26 @@
       }
       if(!score&&m.category==='polish'&&(isPolish??=polished(lead))&&(keys.some(([,k])=>/^(?:润色(?:文章|稿子|文稿|文字|文案)?|去(?:掉)?ai味|写得自然|自然表达|改得自然|写得像人|改稿)$/.test(k)))){score=56;why='识别到文章润色需求'}
       if(!score&&m.category==='repair'&&/(?:修|解决|优化).{0,8}(?:bug|闪退|崩溃|故障)/.test(s)&&keys.some(([,k])=>/^(?:修复?bug|修复故障)$/.test(k))){score=50;why='识别到故障修复需求'}
-      if(score>0&&allows(lead,m))options.push({method:m,why,score:score+(m.example?-36:8)});
+      if(score>0&&allows(lead,m)&&eligible(m))options.push({method:m,why,score:score+(m.example?-36:8)});
     }
-    return options.sort((a,b)=>b.score-a.score||(b.method.modified||0)-(a.method.modified||0))[0]||null;
+    options.sort((a,b)=>b.score-a.score||(b.method.modified||0)-(a.method.modified||0));
+    const first=options[0];
+    if(!first)return null;
+    const main=first.method;
+    if(main.style!=='blend'||main.example)return first;
+    // Secondary rules need their own positive trigger. Never route on an
+    // example, a shared category, or a word in the pasted source alone.
+    const also=[];
+    let joined=fullMethod(main);
+    for(const {score,method:m} of options.slice(1)){
+      if(also.length===2)break;
+      if(score<78||m.example||m.style!=='blend'||m.id===main.id||m.fixed?.trim())continue;
+      const value=fullMethod(m);
+      if(!value||joined.length+value.length>4900||norm(joined).includes(norm(value)))continue;
+      if(opposes(joined,value)||opposes(value,joined)||conflicts(joined+'\n'+value).length)continue;
+      also.push(m);joined+='\n'+value;
+    }
+    return also.length?{...first,method:{...main,also}}:first;
   }
   function collect(rows){
     // Each distinct request has at most one vote. A settled correction gives
@@ -381,7 +440,7 @@
       '## 适用范围','',signals?'用户希望完成与「'+signals+'」相关的工作时采用这些做法。':'仅在用户要求使用这套方法时应用。','',
       '## 做法','',m.text.trim(),'',...(m.fixed?.trim()?['## 必留要求','',m.fixed.trim(),'']:[]),'## 使用边界','','先遵守本次请求的明确限制。方法与当前任务冲突时，省略冲突的做法。',''].join('\n');
   }
-  const api={categories,example,suggestCues,choose,cues,category,infer,collect,signals,preselected,distillPrompt,proposal,merge,validSlug,slug,skill,allows,polished,conflicts,opposes,fullMethod,localTail,isStrict};
+  const api={categories,example,suggestCues,effectiveCues,choose,cues,category,infer,collect,signals,preselected,distillPrompt,proposal,merge,validSlug,slug,skill,allows,polished,conflicts,opposes,fullMethod,localTail,isStrict};
   root.YanwaiLearning=api;
   if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

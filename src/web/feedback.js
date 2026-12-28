@@ -61,6 +61,7 @@ function prepareRule(){
   const old=auto&&L.fullMethod(auto).includes(note)?auto:previous||auto;
   const category=L.category(d),[label,cues]=L.categories[category];
   const m=old?{...old}:{name:category==='other'?'':label+'偏好',category,cues,enabled:true,style:'blend',sources:[],text:''};
+  delete m.also;
   const strict=L.isStrict(note);
   if(!L.fullMethod(m).includes(note)){
     if(strict&&old&&m.style==='blend')m.fixed=[m.fixed||'',note].filter(Boolean).join('\n');
@@ -177,14 +178,12 @@ async function runTrial(offline=false){
     if(exact)result=exactSample(t.source,p);
     else if(online){
       const reply=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:Poteto.forService(p)});
-      result=Poteto.fromService(p,reply.text,reply.model||engine.model);result.provider=engine.provider;
+      result=verifiedDraft(Poteto.fromService(p,reply.text,reply.model||engine.model));result.provider=engine.provider;
     }else{
-      const reply=await call('infer',{prompt:p.prompt,variant:p.k});
-      if(!reply?.trim())throw Error('本机模型没有返回内容');
-      result=Poteto.finish(p,reply);
+      result=await inferDraft(p,()=>token===V.revision&&V.trial===t);
     }
     if(token!==V.revision||V.trial!==t)return;
-    if(!result.applied||!result.body)throw Error('方法未生效，请返回检查触发说法');
+    if(!result.applied||!result.title)throw Error('方法未生效，请返回检查触发说法');
     const local=L.localTail(t.method);
     if(local&&L.opposes(Poteto.revisionBase(result),local))throw Error('试写正文与必留要求冲突，请先调整正文');
     if(full(result).replace(/\s/g,'')===full(t.source).replace(/\s/g,''))throw Error('两版内容一致。请返回调整方法或重新试写');
