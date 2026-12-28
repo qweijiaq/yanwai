@@ -88,7 +88,3 @@ open build/言外.app
 | 选区填回 | 可选。需要 macOS 辅助功能权限，且目标应用支持。选区不可用时仍可复制粘贴。 |
 
 言外不会读取其他 Agent 的回答，也不会训练模型。它根据你主动给出的反馈和确认过的方法调整后续改写。模型设置、快捷键、数据目录及可选权限详见[使用手册](docs/guide.md)。
-
-## 致谢
-
-改写思路受到 [Poteto](https://poteto.fyi/) 和 do 同学演示的启发。离线推理使用 Qwen、Unsloth 量化权重和 llama.cpp，模型连接参考了 ThinRead。相关来源和第三方许可见 [NOTICE](src/NOTICE.txt)、[Qwen](third_party/QWEN-LICENSE.txt)、[llama.cpp](third_party/LLAMA-LICENSE.txt) 和 [ThinRead](src/THINREAD-LICENSE.txt)。
