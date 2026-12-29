@@ -1,10 +1,10 @@
 {
   "name": "yanwai-app-checks",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "scripts": {
-    "test": "node src/tests/verify.cjs && node src/tests/services.cjs && node src/tests/intent.cjs && node src/tests/learning.cjs && node src/tests/sources.cjs && node src/tests/edges.cjs && node src/tests/feedback.cjs && node src/tests/rewrite.cjs && node src/tests/consolidate.cjs && node src/tests/polish.cjs && node src/tests/routing.cjs && node src/tests/toolkit.cjs",
-    "test:web": "node browser-qa/test.mjs && node browser-qa/learning.mjs && node browser-qa/feedback.mjs && node browser-qa/combine.mjs && node browser-qa/review.mjs && node browser-qa/studio.mjs",
+    "test": "node src/tests/verify.cjs && node src/tests/services.cjs && node src/tests/intent.cjs && node src/tests/learning.cjs && node src/tests/sources.cjs && node src/tests/edges.cjs && node src/tests/feedback.cjs && node src/tests/rewrite.cjs && node src/tests/consolidate.cjs && node src/tests/polish.cjs && node src/tests/routing.cjs && node src/tests/toolkit.cjs && node --test src/tests/intelligence.cjs",
+    "test:web": "node browser-qa/test.mjs && node browser-qa/learning.mjs && node browser-qa/feedback.mjs && node browser-qa/combine.mjs && node browser-qa/review.mjs && node browser-qa/studio.mjs && node browser-qa/intelligence.mjs",
     "test:feedback": "bash src/tests/feedback-store.sh && bash src/tests/feedback.sh && bash src/tests/feedback-study.sh",
     "test:speed": "python3 src/tests/speed.py"
   },

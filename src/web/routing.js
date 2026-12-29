@@ -3,6 +3,7 @@
 // compared here only. A match never needs a model request.
 (function(root){
   'use strict';
+  const intent=typeof module!=='undefined'?require('./intent.js'):root.YanwaiIntent;
   const compact=t=>String(t||'').normalize('NFKC').toLowerCase().replace(/\s/g,'');
   const key=t=>compact(t).replace(/[，,。.!！?？;；]+$/,'');
   const clean=t=>compact(t).replace(/[“「『‘"][^”」』’"\n]{0,480}[”」』’"]|《[^》]*》|\x60[^\x60]*\x60/g,'◊');
@@ -105,12 +106,21 @@
   function correction(ctx,m){
     if(!m.exclude&&!m.include)return 0;
     let cache=examples.get(m);
-    if(!cache||cache.exclude!==m.exclude||cache.include!==m.include){
+    if(!cache||cache.exclude!==m.exclude||cache.include!==m.include||cache.related!==m.related){
       const index=value=>new Set((value||'').split('\n').map(key).filter(Boolean));
-      cache={exclude:m.exclude,include:m.include,no:index(m.exclude),yes:index(m.include)};
+      const no=index(m.exclude),yes=index(m.include),families=new Map();
+      for(const line of (m.related||'').split('\n').filter(Boolean)){
+        const k=key(line),scope=intent.kind(line);
+        if(scope&&(no.has(k)||yes.has(k)))families.set(scope,no.has(k)?-2:2);
+      }
+      cache={exclude:m.exclude,include:m.include,related:m.related,no,yes,families};
       examples.set(m,cache);
     }
-    return cache.no.has(ctx.identity)?-1:cache.yes.has(ctx.identity)?1:0;
+    if(cache.no.has(ctx.identity))return -1;
+    if(cache.yes.has(ctx.identity))return 1;
+    if(!cache.families.size||m.style!=='blend'||m.fixed?.trim())return 0;
+    ctx.kind??=intent.kind(ctx.identity);
+    return cache.families.get(ctx.kind)||0;
   }
   function alias(ctx,keys){
     if(!ctx.hits.size)return '';
@@ -123,7 +133,7 @@
     if(!keys.some(([,word])=>ctx.input.includes(word)))return false;
     return !keys.some(([label,word])=>literal(ctx,label,word))&&!alias(ctx,keys);
   }
-  const api={context,literal,alias,correction,key,compact,mentionedOnly};
+  const api={context,literal,alias,correction,key,compact,mentionedOnly,constraints:intent.constraints};
   root.YanwaiRouting=api;
   if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

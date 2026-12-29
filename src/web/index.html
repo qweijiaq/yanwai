@@ -47,6 +47,9 @@
           <button id="rule-resume" class="textbtn" hidden>恢复</button>
         </div>
         <div id="rule-extra" hidden></div>
+        <div id="smart-line" hidden>
+          <button id="smart-preview" class="textbtn" aria-haspopup="dialog"><span data-icon="auto"></span><span id="smart-brief"></span><span data-icon="right"></span></button>
+        </div>
         <div id="draft-note" hidden><span id="scope-note"></span><span id="counter"></span></div>
       </div>
       <div id="matches" hidden>
@@ -86,6 +89,7 @@
       <article id="result" hidden aria-labelledby="goal">
         <div id="review">
           <button id="reference" class="action" aria-expanded="false" aria-controls="sources"><span id="used-icon"></span><span id="used-method"></span><span data-icon="down"></span></button>
+          <span id="keep-label" role="status" hidden></span>
           <button id="origin" hidden data-tip="切换生成模型"></button>
           <span class="spacer"></span>
           <span class="ver" id="versions" hidden>
@@ -313,6 +317,10 @@
       <div class="topline"><button id="pref-back" class="icon" data-icon="back" aria-label="返回"></button><h2>偏好设置</h2><button id="close" class="icon" data-icon="cross" aria-label="隐藏浮窗"></button></div>
       <div id="settings-content">
         <button id="manage" class="setting"><span><span class="manage-name">生成模型</span><span id="active-model"></span></span><span data-icon="right"></span></button>
+        <div class="setting" id="smart-setting">
+          <div><h3>改写时让 AI 选方法</h3><p id="smart-note"></p></div>
+          <button class="toggle" id="smart" aria-label="改写时让 AI 选方法" aria-describedby="smart-note" role="switch" aria-checked="false"><i></i></button>
+        </div>
         <div class="setting"><div><h3>唤起浮窗</h3><p>在任何应用里使用</p></div>
           <button class="choice" id="hot" role="combobox" aria-label="全局快捷键" aria-controls="choices" aria-haspopup="listbox" aria-expanded="false"><span id="hotname"></span><span data-icon="down"></span></button>
           <div id="choices" role="listbox" aria-label="快捷键" hidden></div>
@@ -397,7 +405,7 @@
       <div class="info"><p>输入一句话，我会把它整理成目标和可执行的要求。点结果上方的改写方式，可以看到这些改写借鉴了哪些方法。复制时只带走提示词正文。</p>
       <p>改写思路借鉴了 Lauren Tan 公开分享的提示词和 pstack 工程方法。中文解读与编辑界面由言外独立设计。</p>
       <button id="source-site" class="textbtn link">浏览 poteto.fyi <span data-icon="external"></span></button>
-      <p>生成前请先连接模型服务。在线改写会发送当前原话和改写方法，包括匹配的「融入改写」规则。「原文附加」在本机拼接。点「继续改」并生成时，还会发送选中的这一版和补充要求。整理历史和全局总结会在你确认后把相关材料发给所选服务。未插入的常用语留在本机。听写使用 macOS 本机中文语音识别。</p>
+      <p>生成前请先连接模型服务。在线改写会发送当前原话和改写方法，包括匹配的「融入改写」规则。「原文附加」在本机拼接。开启 AI 自动选择后，会同时发送最多 5 条候选的名称和要点，输入时可以预览。点「继续改」并生成时，还会发送选中的这一版和补充要求。整理历史和全局总结会在你确认后把相关材料发给所选服务。未插入的常用语留在本机。听写使用 macOS 本机中文语音识别。</p>
       <p>「好用」决定同句复用的优先级。点「待改」记录反馈，选「以后也用」可在原句上试写。采纳后才会更新方法。「必留要求」只在本机逐字附加，手动复制和导出会包含这部分文字。</p>
       <p>历史、反馈和方法保存在本机的应用支持目录，未单独加密。关掉自动保存后，主动收藏、另存、标记反馈或采纳时仍会保存相应内容。</p></div>
     </section>
@@ -417,6 +425,6 @@
   <div id="message" role="status" aria-live="polite" hidden></div>
   <div id="tip" role="tooltip" hidden></div>
 </div>
-<script src="routing.js"></script><script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
-<script src="toolkit.js"></script><script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="consolidate.js"></script><script src="vault.js"></script><script src="review.js"></script><script src="feedback.js"></script><script src="studio.js"></script><script src="ui.js"></script>
+<script src="intent.js"></script><script src="routing.js"></script><script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
+<script src="toolkit.js"></script><script src="intelligence.js"></script><script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="consolidate.js"></script><script src="vault.js"></script><script src="review.js"></script><script src="feedback.js"></script><script src="studio.js"></script><script src="ui.js"></script>
 </body></html>

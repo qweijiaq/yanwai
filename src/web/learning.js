@@ -3,7 +3,7 @@
 (function(root){
   'use strict';
   const routing=typeof module!=='undefined'?require('./routing.js'):root.YanwaiRouting;
-  const profileFields=['project','include','exclude','avoid','when','principles','tips'];
+  const profileFields=['project','include','exclude','related','avoid','when','principles','tips'];
   const profileKey=m=>JSON.stringify(profileFields.map(k=>m?.[k]||''));
   const available=(m,project='')=>!m.project||m.project===project;
   const applied=m=>m?[m,...(m.also||[])]:[];
@@ -39,6 +39,8 @@
     if(isMeta.test(s)||negative.test(s))return false;
     if(/按钮|界面|样式|照片|图片|插图|配色|美妆|口红|家居|照片|美甲|穿搭|肤色|唇膏|发色|指甲/.test(s)&&!writingObject.test(s))return false;
     const prose=writingObject.test(s)||/这段|这篇|下文|手稿|稿子|读起来/.test(s);
+    if(prose&&/(?:删掉?|去掉|去除|删去|减少|少点).{0,6}(?:套话|空话|官腔)|(?:套话|空话|官腔).{0,4}(?:删掉|删去|去掉|去除)/.test(s)
+        &&!/(?:别|不要|不必|不用|不要再|不需要|先不).{0,6}(?:删|去掉|去除|减少)/.test(s))return true;
     if(prose&&/重写|改写|润一润|润一下|改顺|改通顺|去(?:掉)?机器味|机器味.{0,3}去掉|(?:ai|机器|人机)味(?:道)?(?:有点|太|很|比较|过|好)?(?:重|浓|足)|降.{0,4}ai味|太像ai|太(?:像)?机器|像是?(?:机器|ai)写|好僵硬|太生硬|不像人|很像ai|(?:改|调).{0,5}自然/.test(s))return true;
     if(prose&&/优化|改善|改进/.test(s)&&/措辞|用词|语气|表达|句子|文风/.test(s)&&!/间距|排版|配色|布局/.test(s))return true;
     return styleTask(s)&&(/润色|去(?:掉|除)?ai|人味|人写|别.{0,6}像ai|说人话/.test(s)||writingObject.test(s));
@@ -121,13 +123,13 @@
   // ("没有保留") into a permanent instruction without showing it for review.
   const isStrict=s=>/^(?:(?:请|必须|记得|以后|务必|一定(?:要)?|要求|始终|每次|还要|继续)\s*)*(?:原样|保留|保持|不得|禁止|不要|不许|不能|不准|不允许|严禁|只(?:能|可|给|用|允许|保留|输出|返回)|逐(?:个|行|字|条)|至少|至多|最多|别|限制|不超过|控制在|每.{0,5}(?:最多|不能|不得|至少))/.test(s.trim());
   function allows(raw,method){
-    const s=norm(raw);
+    const s=routing.constraints(norm(raw));
     if(!s)return false;
     if(/(?:不要|不想|别用|跳过|禁用|不需要|这次不用|不使用)(?:我的|个人|默认|任何|已有|以前的|已存的|已保存的)?(?:方法|规则|风格|偏好|提示词)/.test(s))return false;
     if(method.category==='polish'&&(negative.test(s)||isMeta.test(s)||/润色.{0,5}(?:按钮|界面|样式|照片|图片|皮肤)/.test(s)&&!writingObject.test(s)))return false;
     if(method.category==='repair'&&/(?:仅|只|先|不|别|禁止)(?:做|要|给|出|动)?(?:修|改|分析|看|排查|定位|诊断|报告|代码|复现)|无法复现|复现不了|为什么|怎么排查/.test(s))return false;
     if(/(?:先别|先不|不需要|别|不要|不|只|仅|禁止|暂时不)(?:做|要|动)?(?:修|改|分析|排查|诊断|报告|代码|提建议)/.test(s)&&/(?:修改|修复|实现|重新部署|提交代码|改动|重构|写入|合并分支)/.test(fullMethod(method).replace(/(?:禁止|不要|不|别|先不|不允许|不得)(?:直接)?(?:修改|修复|实现|重新部署|提交代码|改动|重构|写入|合并分支)/g,'')))return false;
-    if(opposes(instruction(raw),fullMethod(method)))return false;
+    if(opposes(routing.constraints(instruction(raw)),fullMethod(method)))return false;
     return true;
   }
   // Reuse normalized phrases until the user edits their trigger text.
@@ -164,7 +166,7 @@
       if(!m.enabled)continue;
       const saved=routing.correction(ctx,m);
       if(saved<0||m.avoid&&cues(m.avoid).some(t=>ctx.input.includes(routing.key(t))))continue;
-      let position=Infinity,score=saved?120:0,why=saved?'用过的说法':'';
+      let position=Infinity,score=saved?120:0,why=saved===2?'同类任务 · '+ctx.kind:saved?'用过的说法':'';
       const keys=triggerPhrases(m);if(!keys.length&&!score)continue;
       if(!saved)for(const [k,t,word] of keys){
         const v=routing.literal(ctx,k,word);
@@ -177,7 +179,7 @@
       }
       if(!score&&m.category==='polish'&&(isPolish??=polished(lead))&&(keys.some(([,k])=>/^(?:润色(?:文章|稿子|文稿|文字|文案)?|去(?:掉)?ai味|写得自然|自然表达|改得自然|写得像人|改稿)$/.test(k)))){score=71;why='识别到文章润色需求'}
       if(!score&&m.category==='repair'&&/(?:修|解决|优化).{0,8}(?:bug|闪退|崩溃|故障)/.test(s)&&keys.some(([,k])=>/^(?:修复?bug|修复故障)$/.test(k))){score=50;why='识别到故障修复需求'}
-      if(score>0&&allows(lead,m)&&eligible(m))options.push({method:m,why,position,saved,score:saved?200:score+(m.example?-36:8)+(m.project?24:0)});
+      if(score>0&&allows(lead,m)&&eligible(m))options.push({method:m,why,position,saved,score:saved===2?165:saved?200:score+(m.example?-36:8)+(m.project?24:0)});
     }
     options.sort((a,b)=>b.score-a.score||(b.method.modified||0)-(a.method.modified||0));
     // Preserve the first explicit task on a tie. Editing a secondary

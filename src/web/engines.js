@@ -21,6 +21,7 @@ async function analyze(input){
 const activeEngine=()=>generationConfig().active||builtin;
 const displayModel=(name)=>name==='bundled'?'内置离线':generationConfig().catalog.find(s=>s.id===name)?.name||'模型服务';
 function labelEngine(d){
+  if(d.kept)return d.engine||'本机判断';
   if(d.mode==='local')return '本地方法整理';
   if(d.mode==='manual')return '手动编辑';
   return d.engine||'Qwen3.5-4B · 离线';

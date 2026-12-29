@@ -3,11 +3,35 @@ import WebKit
 import ApplicationServices
 
 extension PotetoApp {
+    // A grant is bound to the actual destination, model and auth mode.
+    // It never follows a custom base URL or becomes part of a method backup.
+    private func smartProfile(_ p:ModelProfile)throws->String{
+        try jsonText([p.provider,p.base,p.model,p.auth])
+    }
+    private var smartEnabled:Bool{
+        let p=engines.current
+        guard let db=library,!["unconfigured","bundled"].contains(p.provider),
+              let approved=try? db.setting("smartRewrite"),let key=try? smartProfile(p) else{return false}
+        return approved==key
+    }
+    private func verifySmartTarget(_ item:Obj)throws{
+        let p=engines.current
+        guard !["unconfigured","bundled"].contains(p.provider),
+              item["expectedProvider"] as? String==p.provider,item["expectedModel"] as? String==p.model,
+              item["expectedBase"] as? String==p.base,item["expectedAuth"] as? String==p.auth
+        else {throw AppIssue("模型连接已变化，请重新确认自动选方法的范围")}
+    }
     var settings:Obj {
-        ["generation":engines.settings,"pin":pin,"autosave":autosave,"selection":selection,"registered":registered,"hot":shortcutIndex,"shortcuts":Shortcut.keys.map{$0.0},"access":AXIsProcessTrusted()]
+        ["generation":engines.settings,"smart":smartEnabled,"pin":pin,"autosave":autosave,"selection":selection,"registered":registered,"hot":shortcutIndex,"shortcuts":Shortcut.keys.map{$0.0},"access":AXIsProcessTrusted()]
     }
     func persist(_ item:Obj)throws{
         guard let db=library,let name=item["name"] as? String else {throw AppIssue("暂时无法保存偏好设置")}
+        if name=="smart",let enabled=item["value"] as? Bool {
+            try verifySmartTarget(item)
+            guard !enabled || item["confirmed"] as? Bool==true else{throw AppIssue("请先确认可发送的方法范围")}
+            try db.set("smartRewrite",enabled ? try smartProfile(engines.current) : "")
+            return
+        }
         if name=="hot"{
             guard let index=item["value"] as? Int,Shortcut.keys.indices.contains(index) else { throw AppIssue("无效的快捷键") }
             guard index != shortcutIndex || !registered else {return}
@@ -127,8 +151,17 @@ extension PotetoApp {
                 guard let profile=obj["profile"] as? Obj else{throw AppIssue("请选择模型")}
                 try engines.save(profile);ok(settings)
             case "forgetProfile":
-                try engines.forget(obj["provider"] as? String ?? "");ok(settings)
+                let forgotten=obj["provider"] as? String ?? ""
+                if let store=library,let bytes=try store.setting("smartRewrite").data(using:.utf8),
+                   let key=try? JSONDecoder().decode([String].self,from:bytes),key.first==forgotten {
+                    try store.set("smartRewrite","")
+                }
+                try engines.forget(forgotten);ok(settings)
             case "rewrite","models","test":
+                if cmd=="rewrite" && obj["smart"] as? Bool==true{
+                    try verifySmartTarget(obj)
+                    guard smartEnabled else {throw AppIssue("当前模型未获准自动选方法。原话已保留。")}
+                }
                 #if AUDIT
                 if selfTesting && cmd=="rewrite"{
                     testRewrites+=1

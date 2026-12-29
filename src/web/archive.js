@@ -41,17 +41,28 @@ function outcomeLabel(r){
   if(r.feedback?.rating==='fix')return r.feedback.successor?'已有试写版':'待改';
   return r.trial?'待验证':'';
 }
+// A model may select optional methods after local routing. Match that saved
+// subset by edition without reopening the network or trusting stale choices.
+function reusePersonal(raw,row,mode,local){
+  if(!row?.autoPicked?.length||ui.personalChoice!=='auto'||mode!=='auto'||!ui.config.smart)return local;
+  const prior=L.applied(row.applied),pins=L.applied(local);
+  if(!prior.length||prior.length!==pins.length+row.autoPicked.length||
+      !pins.every((m,i)=>prior[i].id===m.id&&prior[i].edition===m.edition))return local;
+  const active=ui.methods.filter(m=>prior.some(p=>m.id===p.id&&m.edition===p.edition));
+  if(active.length!==prior.length||Tools.optionsForAI(active,raw,ui.project,mode).length!==prior.length)return local;
+  return row.applied;
+}
 function preferredVersion(group,raw,mode,personal){
   let chosen=null;
   for(const r of group){
     if(r.feedback?.rating!=='good'||chosen&&r.feedback.updated<=chosen.feedback.updated)continue;
-    if(!Poteto.shouldUpgrade(raw,r,mode,personal))chosen=r;
+    if(!Poteto.shouldUpgrade(raw,r,mode,reusePersonal(raw,r,mode,personal)))chosen=r;
   }
   // A rejected version remains browsable but must never become the default.
   return chosen||group.find(r=>r.feedback?.rating!=='fix')||group[0]||null;
 }
 function shouldWrite(raw,d,mode,personal){
-  return d?.feedback?.rating==='fix'||Poteto.shouldUpgrade(raw,d,mode,personal);
+  return d?.feedback?.rating==='fix'||Poteto.shouldUpgrade(raw,d,mode,reusePersonal(raw,d,mode,personal));
 }
 function nextOutcome(){
   const ix=bookIndex();

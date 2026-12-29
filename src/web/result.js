@@ -1,5 +1,28 @@
 'use strict';
 let refTimer,refOpenTimer;
+const intelligence=window.YanwaiIntelligence;
+function smartTarget(){
+  const {provider,model,base,auth}=activeEngine();
+  return {expectedProvider:provider,expectedModel:model,expectedBase:base,expectedAuth:auth};
+}
+function smartOptions(automatic,extra={}){
+  return {enabled:!!ui.config.smart&&serviceOnly()&&!needsConnection(),project:ui.project,automatic,...extra};
+}
+function drawSmart(raw,personal,intent,visible){
+  hide('smart-line');ui.smartPreview=null;
+  if(!visible||!raw||!serviceOnly()||needsConnection()||raw.length>5000||ui.personalChoice!=='auto'||ui.method!=='auto')return false;
+  const options=smartOptions(true);
+  const plan={raw,personal,requestMode:ui.method,strategy:intent.id,stop:!!intent.stop,polish:L.polished(raw)};
+  if(intelligence.clearRequest(plan,options))return true;
+  const candidates=intelligence.candidatesFor(plan,ui.methods,options);
+  if(candidates.length){
+    ui.smartPreview={candidates,personal};
+    put('smart-brief','AI 将从 '+candidates.length+' 条候选中选用合适的方法');
+    $('smart-preview').dataset.tip='查看这次会发给模型的候选要点';
+    show('smart-line');
+  }
+  return false;
+}
 function closeRefs(refocus=false){
   clearTimeout(refTimer);clearTimeout(refOpenTimer);
   hide('sources');ui.hoverLocked=false;
@@ -13,11 +36,34 @@ function openRefs(lock=false){
   if(lock)ui.hoverLocked=true;
   const items=$('source-list');items.replaceChildren();
   put('ref-heading',row.chosen?.length?'这次参考的方法':'改写依据');
-  for(const applied of row.applied?[row.applied,...(row.applied.also||[])]:[]){
+  const used=L.applied(row.applied);
+  const available=hit=>ui.methods.find(m=>m.enabled&&m.id===hit.id&&m.edition===hit.edition&&L.available(m,ui.project));
+  for(const [index,applied] of used.entries()){
     const entry=textElement('div','','refitem personal-evidence');
-    entry.append(textElement('h3',applied.name+' · 第 '+applied.edition+' 版'));
+    entry.append(textElement('h3',applied.name+' · 第 '+applied.edition+' 版'+(row.autoPicked?.includes(applied.id)?' · AI 选用':'')));
+    const links=textElement('div','','method-actions');
     const link=textElement('button','查看我的方法','textbtn link');link.onclick=()=>openMethodID(applied.id);
-    entry.append(link);items.append(entry);
+    links.append(link);
+    const current=available(applied);
+    if(current&&row.autoPicked?.includes(applied.id)){
+      const correct=textElement('button','纠正','textbtn link');
+      correct.id='correct-auto-'+index;
+      correct.setAttribute('aria-label','纠正 AI 选择的「'+applied.name+'」');
+      correct.onclick=()=>{
+        closeRefs(true);
+        correctExample(current,row.raw,row.requestMode||'auto',null,true);
+      };
+      links.append(correct);
+    }
+    entry.append(links);items.append(entry);
+  }
+  if(row.autoPicked?.length&&used.length&&used.every(available)){
+    const save=textElement('button','记住这组选择','textbtn link');
+    save.id='remember-result';save.onclick=()=>{
+      closeRefs(true);
+      rememberPicker(row.raw,used.map(m=>m.id),row.requestMode||'auto');
+    };
+    items.append(save);
   }
   if(row.note)items.append(textElement('p','这次补充的要求  '+row.note,'applied-note'));
   const quoted=[];
@@ -62,7 +108,7 @@ function setBusy(value){
   $('mic').disabled=value;updateNav();
   $('draft').setAttribute('contenteditable',value?'false':'plaintext-only');
   $('waiting').hidden=!value;
-  if(value){closeMethods();hide('applied-rule');hide('rule-extra');hide('suggest-learning');$('commands').hidden=true;hide('ideas');hide('draft-note');hide('similar');hide('matches');hide('revise-raw');$('composer').classList.remove('has-result')}
+  if(value){closeMethods();hide('smart-line');hide('applied-rule');hide('rule-extra');hide('suggest-learning');$('commands').hidden=true;hide('ideas');hide('draft-note');hide('similar');hide('matches');hide('revise-raw');$('composer').classList.remove('has-result')}
 }
 function updateDraft(raw=textIn($('draft'))){
   const s=raw.trim();
@@ -70,7 +116,7 @@ function updateDraft(raw=textIn($('draft'))){
   const composing=!!$('draft').dataset.composing;
   const result=!!ui.current&&!ui.working&&!s&&!composing&&!ui.recording;
   $('hint').hidden=!!raw||composing;
-  put('hint',ui.recording?'正在听写…':result?ui.current.raw.replace(/\s+/g,' '):needsConnection()?'先连接模型，即可把一句话改成提示词':'想让 AI 帮你做什么？');
+  put('hint',ui.recording?'正在听写…':result?(ui.current.kept?'按 ↑ 编辑原话，或输入新任务':ui.current.raw.replace(/\s+/g,' ')):needsConnection()?'先连接模型，即可把一句话改成提示词':'想让 AI 帮你做什么？');
   $('draft').setAttribute('aria-placeholder',result?ui.current.raw:needsConnection()?'先连接模型，即可把一句话改成提示词':'想让 AI 帮你做什么？');
   $('draft').setAttribute('aria-label',result?'输入新原话，或按上箭头修改上句':'输入原话');
   $('revise-raw').hidden=!result;
@@ -95,9 +141,10 @@ function updateDraft(raw=textIn($('draft'))){
     put('refresh',fresh?(intent.id==='prevent'?'防复发改写':'按新方式改写'):'生成新版');
     $('refresh').hidden=!!fresh;
   }
-  const label=ui.recording?'结束听写':needsConnection()&&(!ui.matched||fresh)?'连接模型':ui.matched?fresh?(intent.id==='prevent'?'防复发改写':ui.matched.feedback?.rating==='fix'?'重新改写':'按新方式改写'):endorsed?'复用好用版':'复用上版':'改写';
+  const direct=drawSmart(s,personal,intent,!composing&&!ui.working&&!ui.recording&&!ui.issue&&(!ui.matched||fresh));
+  const label=direct?'用原话':ui.recording?'结束听写':needsConnection()&&(!ui.matched||fresh)?'连接模型':ui.matched?fresh?(intent.id==='prevent'?'防复发改写':ui.matched.feedback?.rating==='fix'?'重新改写':'按新方式改写'):endorsed?'复用好用版':'复用上版':'改写';
   put('send-label',label);$('send').setAttribute('aria-label',label==='改写'?'改写提示词':label);
-  $('send').dataset.tip=label+'  ↵';
+  $('send').dataset.tip=direct?'这句已很明确，不调用模型。⌘R 仍可重写':label+'  ↵';
   ui.similar=(!ui.matched&&!ui.working&&!ui.issue&&!composing&&!ui.recording&&s)?localNear(s):null;
   $('similar').hidden=!ui.similar;if(ui.similar)put('similar-see',ui.similar.raw);
   $('result').hidden=!result;$('composer').classList.toggle('has-result',result);
@@ -133,8 +180,16 @@ function renderResult(animate=false){
   const title=(d.applied?.also?.length?d.applied.name+' +'+d.applied.also.length:d.applied?.name)||(d.chosen?.length&&m.id==='auto'?d.chosen.length+' 个方法':'')||(m.id==='auto'?(titles[d.topic]||'改写依据'):m.name);
   put('used-method',title);$('used-icon').replaceChildren(svg(d.applied||m.id==='auto'?'book':m.icon));
   $('reference').setAttribute('aria-label',title+'，查看改写依据');
+  $('keep-label').hidden=!d.kept;
+  put('keep-label',d.kept==='equivalent'?'没有实质改动，已保留原话':d.kept==='model'?'原话可以直接用':'原话已清楚');
+  const repeat=d.kept==='equivalent';
+  $('again').lastElementChild.textContent=repeat?'再试一次':'重写';
+  $('again').setAttribute('aria-label',repeat?'再试一次，补充具体要求':'重新生成');
+  $('again').dataset.tip=repeat?'换个切入点，补充具体要求  ⌘R':'重新生成  ⌘R';
+  if(!$('copy')._reset)resetCopy($('copy'));
+  $('compare').hidden=!!d.kept&&group.length<2;
   const note=[d.project,shortName(labelEngine(d))].filter(Boolean);
-  if(!d.id)note.push('未保存');
+  if(!d.id&&!d.kept)note.push('未保存');
   put('origin',note.join(' · '));show('origin');
   $('origin').dataset.tip=labelEngine(d)+(d.retained&&d.mode==='service'?' · 已保留原话限制':'')+' · 切换模型';
   $('reference').hidden=!(d.refs?.length||d.applied);
@@ -142,6 +197,7 @@ function renderResult(animate=false){
 }
 function view(d,animate=false,focus=true,keepCompare=false){
   if(!d)return;
+  if(ui.current!==d&&$('copy')._reset){clearTimeout($('copy')._reset);$('copy')._reset=null}
   closeRefs();closeMethods();ui.fixedTail='';ui.current=d;ui.editing=false;ui.issue='';ui.retry=null;hide('generation-issue');
   if(ui.adjusting)closeAdjust(false);
   if(!keepCompare)ui.comparing=false;
@@ -210,6 +266,9 @@ async function generate(text,force=false,onceOffline=false,params=null){
   if(ui.page!=='composer')page('composer');
   const staged=params||(ui.issue===raw&&ui.retry)||{strategy:ui.method};
   const options={...staged,project:ui.project};
+  // Transport retries must not turn a first attempt into an explicit rewrite.
+  if(!Object.hasOwn(options,'explicitRewrite'))options.explicitRewrite=!!force;
+  if(!Object.hasOwn(options,'automatic'))options.automatic=ui.personalChoice==='auto'&&!options.note;
   if(!Object.hasOwn(options,'personal'))options.personal=personalMatch(raw,ui.personalChoice,options.strategy)?.method||null;
   if(ui.issue===raw)force=true;ui.issue='';hide('generation-issue');
   ui.pending={...options,offline:onceOffline};ui.carry=null;
@@ -223,11 +282,21 @@ async function generate(text,force=false,onceOffline=false,params=null){
   }
   const past=[...saved];if(ui.current?.key===key&&!ui.current.id)past.unshift(ui.current);
   const p=Poteto.plan(raw,past.map(full),past.length,{...options,serviceOnly:online});
+  const smart=smartOptions(options.automatic,{force:options.explicitRewrite,rejected:options.rejected,retryFast:options.retryFast});
+  // A retry can drop a revoked choice but never silently add a candidate
+  // the user didn't see when submitting this draft.
+  if(options.candidateKeys)smart.candidateKeys=options.candidateKeys;
+  const job=online?intelligence.prepare(p,ui.methods,smart):null;
+  if(job)ui.pending.candidateKeys=job.candidates.map(intelligence.candidateKey);
+  if(job?.direct){
+    if(ui.project)job.direct.project=ui.project;
+    view(job.direct,true);return;
+  }
   ui.query=raw;
   const ticket=++ui.ticket;
   closeRefs();hide('result');hide('hint');hide('matches');tell('');
   $('reading').classList.remove('show');setBusy(true);
-  put('pending-text',(online?shortName(engine.model):'本机 Qwen')+(options.note?' 正在按补充要求改写…':p.strategy==='prevent'?' 正在梳理修复和验证条件…':' 正在改写…'));
+  put('pending-text',(online?shortName(engine.model):'本机 Qwen')+(options.note?' 正在按补充要求改写…':job?.candidates.length?' 正在选方法并改写…':p.strategy==='prevent'?' 正在梳理修复和验证条件…':' 正在改写…'));
   setText('draft',raw);hide('hint');$('stop').focus({preventScroll:true});
   clearTimeout(busyTextTimer);busyTextTimer=setTimeout(()=>{
     if(ui.working&&ui.ticket===ticket)put('pending-text',online?'正在等待 '+engine.model+' 的回复…':'正在用本机模型生成，第一次会久一点…');
@@ -236,7 +305,7 @@ async function generate(text,force=false,onceOffline=false,params=null){
   let output;
   try{
     if(online){
-      output=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:{...Poteto.forService(p,false,options.rejected),quick:!!options.retryFast||Poteto.quickRewrite(p)}});
+      output=await call('rewrite',{...smartTarget(),smart:!!job.candidates.length,input:job.packet});
     }else output=await inferDraft(p,()=>ticket===ui.ticket);
   }catch(e){
     if(ticket!==ui.ticket)return;
@@ -247,11 +316,14 @@ async function generate(text,force=false,onceOffline=false,params=null){
   let result,storageError;
   try{
     if(online){
-      result=verifiedDraft(Poteto.fromService(p,output.text,output.model||engine.model));
+      result=verifiedDraft(intelligence.finish(job,output.text,output.model||engine.model));
       result.provider=engine.provider;
     }else result=output;
     if(ui.project)result.project=ui.project;
     if(!result.applied&&ui.personalChoice==='off')result.personalSkipped=true;
+    if(result.kept){
+      setBusy(false);ui.query='';view(result,true);return;
+    }
     if(past.some(d=>full(d)===full(result)&&d.feedback?.rating==='fix')){
       setBusy(false);view(past.find(d=>full(d)===full(result)&&d.feedback?.rating==='fix'));
       tell('结果与待改版相同，点「待改」可用反馈调整方法',3200);return;
@@ -280,6 +352,12 @@ function stop(){
   if(ui.pending?.note&&ui.current){view(ui.current);adjust(ui.pending.note);tell('已停止，补充要求已保留',1400);return}
   setText('draft',text,true);updateDraft();tell('已停止，原话已保留',1400);
 }
+function resetCopy(button){
+  clearTimeout(button._reset);button._reset=null;
+  const kept=!!ui.current?.kept;
+  button.replaceChildren(svg('copy'),textElement('span',kept?'复制原话':'复制'));
+  button.setAttribute('aria-label',kept?'复制原话':'复制提示词');
+}
 async function copy(d,button,hidePanel=false){
   if(!d)return;
   hideTip();
@@ -289,7 +367,7 @@ async function copy(d,button,hidePanel=false){
     if(button?.id==='copy'){
       clearTimeout(button._reset);button.replaceChildren(svg('check'),textElement('span','已复制'));
       button.setAttribute('aria-label','已复制提示词');
-      button._reset=setTimeout(()=>{button.replaceChildren(svg('copy'),textElement('span','复制'));button.setAttribute('aria-label','复制提示词')},1200);
+      button._reset=setTimeout(()=>resetCopy(button),1200);
       return;
     }
     if(button?.classList.contains('icon')){
@@ -330,7 +408,7 @@ async function saveEdit(){
   try{
     const d={...ui.current,title,body:body+(ui.fixedTail||''),mode:'manual',refs:[],parent:ui.current.id||''};delete d.note;
     delete d.id;delete d.created;delete d.star;delete d.engine;delete d.retained;delete d.provider;
-    delete d.trial;delete d.feedback;delete d.chosen;
+    delete d.trial;delete d.feedback;delete d.chosen;delete d.kept;
     const next=await saveResult(d);view(next);tell('已另存为新版',1400);
   }catch(e){tell(err(e))}
 }
@@ -338,8 +416,10 @@ function regenerate(){
   const d=ui.current;if(!d)return;
   // Regeneration works from the raw sentence alone. Refinement is an explicit action.
   const strategy=d.requestMode||'auto';
+  // A prior AI choice is not permission to send those entire method bodies.
+  if(d.autoPicked?.length){generate(d.raw,true,false,{strategy,automatic:true});return}
   const personal=d.applied?priorPersonal(d,strategy):ui.retryPersonal;
-  generate(d.raw,true,false,{strategy,personal});
+  generate(d.raw,true,false,{strategy,personal,automatic:!d.personalSkipped&&!d.applied});
 }
 function prefill(text,select=false){
   if(ui.working)return;

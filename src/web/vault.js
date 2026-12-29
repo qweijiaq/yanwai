@@ -18,7 +18,12 @@ function personalMatch(raw,choice=ui.personalChoice,mode=ui.method){
 }
 // Use only the additional methods that were disclosed when this version was made.
 function priorPersonal(row,strategy){
-  const prior=row.applied;
+  let prior=row.applied;
+  if(row.autoPicked?.length){
+    const kept=L.applied(prior).filter(m=>!row.autoPicked.includes(m.id));
+    if(!kept.length)return null;
+    prior={...kept[0],also:kept.slice(1)};
+  }
   if(!prior||!ui.methods.some(m=>m.id===prior.id&&m.enabled))return null;
   if(prior.also?.length){
     const used=[prior,...prior.also];

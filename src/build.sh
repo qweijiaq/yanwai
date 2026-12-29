@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 mode=${1:-app}
 case "$mode" in
   app) name="言外.app"; flags=(-O -whole-module-optimization) ;;
-  service-audit) name="ServiceAudit.app"; flags=(-D AUDIT -Onone src/tests/Audit.swift src/tests/Features.swift src/tests/Service.swift src/tests/Studio.swift) ;;
+  service-audit) name="ServiceAudit.app"; flags=(-D AUDIT -Onone src/tests/Audit.swift src/tests/Features.swift src/tests/Service.swift src/tests/Studio.swift src/tests/Intelligence.swift) ;;
   audit) exec bash src/tests/build-legacy.sh audit ;;
   *) echo "Usage: src/build.sh [app|service-audit|audit]" >&2; exit 2 ;;
 esac

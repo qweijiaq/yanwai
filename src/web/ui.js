@@ -1,6 +1,10 @@
 'use strict';
 function drawSettings(){
   drawActive();
+  const canChoose=serviceOnly()&&!needsConnection();
+  $('smart').disabled=!canChoose;
+  $('smart').setAttribute('aria-checked',String(canChoose&&!!ui.config.smart));
+  put('smart-note',!canChoose?'连接模型后可开启':ui.config.smart?'已为当前连接开启，可在发送前查看候选':'只在本机匹配。开启后，模型可再选合适的方法');
   for(const name of ['autosave','pin','selection'])$(name).setAttribute('aria-checked',String(ui.config[name]));
   const {hot,shortcuts,registered}=ui.config;
   put('hotname',registered?shortcuts[hot]:'未设置');
@@ -58,6 +62,7 @@ $('hot').addEventListener('keydown',e=>{
 });
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#hot,#choices'))closeChoice()});
 on('hot',toggleChoice);
+on('smart',()=>smartPermission());
 on('prefs',settings);on('lib-pref',settings);on('pref-back',backFromPrefs);
 on('guide',()=>{page('about');$('about-back').focus()});
 on('about-back',settings);

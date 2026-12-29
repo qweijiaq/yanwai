@@ -3,6 +3,7 @@
   const clean=s=>String(s||'').trim().replace(/<\|/g,'＜|').replace(/\|>/g,'|＞').replace(/<\/?think>/gi,'');
   const end=s=>/[。！？!?\.]$/.test(s)?s:s+'。';
   const tight=s=>String(s||'').toLowerCase().replace(/[\s。，、,.！!？?：:；;"“”]/g,'');
+  const intentTools=typeof module!=='undefined'?require('./intent.js'):root.YanwaiIntent;
   const ruleVersion=3;
   const methods=[
     {id:'auto',name:'自动判断',icon:'auto',hint:'根据原话选择合适的方法'},
@@ -23,11 +24,12 @@
   const isStop=s=>/^(?:请|你|给我|先|以后|现在|就|算了[，, ]*)*(?:(?:别|不要|不用|不必)(?:再|继续|再继续)?(?:弄|做|改|动|搞|折腾|继续|处理|往下|执行|修改|写|操作)(?:下去|下去吧)?(?:了|啦|吧)|停下(?:来)?|停止(?:修改|操作|任务|处理|工作)|到此为止|就这样吧)(?:以后|[，,。！!\s]|$)/.test(s.trim())&&!/(?:改为|但是|而是|换成|然后|改成|只要|请你|帮我|先把|接下来|另外|重新|回退|撤销|恢复到|只需|先给|只给|把.{0,8}(?:删|改|发|保存))/.test(s);
   function classify(raw,requested='auto',note='',coreRO=false){
     const text=clean(raw),extra=clean(note);
-    const context=text+(extra?'\n'+extra:'');
+    const context=intentTools.constraints(text+(extra?'\n'+extra:''));
     const explicit=method(requested).id;
     if(isStop(text))return {id:'auto',locked:true,stop:true,matched:false};
-    const ro=coreRO||narrow.test(context);
-    const other=(secondary.test(text)||/心情|心理|情绪|心态|精神|失恋|感情|失眠|头痛|头疼|医[疗生]|过敏|生病|痊愈|病症|癌症|疾病|感染|皮肤|症状|治疗/.test(text)&&!/代码|页面|应用|程序|软件|bug|日志|闪退/i.test(text))&&!narrow.test(text);
+    const ro=coreRO||narrow.test(context)||intentTools.defersRepair(context);
+    if(!ro&&explicit==='auto'&&intentTools.repairChoice(text))return {id:'auto',locked:false,matched:false};
+    const other=(secondary.test(text)||/心情|心理|情绪|心态|精神|失恋|感情|失眠|头痛|头疼|医[疗生]|过敏|生病|痊愈|病症|癌症|疾病|感染|皮肤|症状|治疗/.test(text)&&!/代码|页面|应用|程序|软件|bug|日志|闪退/i.test(text))&&!narrow.test(intentTools.constraints(text));
     const duplicate=/(?:保存|提交|点击?|按|下单|发送|导入).{0,20}(?:偶[尔发]|结果|却|就|竟|自动|反而|有时|每次|总是|会|变成).{0,12}(?:两|[2-9]|多|好几|双)[份条笔次封个单张]/.test(context);
     const defectCase=duplicate||defect.test(context)||/问题|错误|现象|恢复|重复|未保存|复现/i.test(context)&&(prevent.test(context)||repair.test(context)||investigate.test(context)||ro);
     const negativeObservation=/(?:我|现在|目前|已经|今天|这里|这边|本地|突然|怎么都|从昨天).{0,14}(?:不能复现|无法复现|复现不了)|再也(?:不能|无法)复现了|再也复现不了了|复现不了.{0,8}排查/.test(text);
@@ -69,7 +71,7 @@
   const replay=/复现|重现|重放|重演|还原/;
   const before=/修复前|改前|修改前|修正前|旧版|旧代码|原版本|原版/;
   const after=/修复后|改后|修改后|修正后|新版|新代码|新版本/;
-  const positive=/通过|成功|能完成|正常完成|正常运行|能正常|符合预期|结果正确|正常工作|恢复正常|不再(?:触发|发生|出现|闪退|崩溃)/;
+  const positive=/通过|成功|能完成|正常完成|正常运行|能正常|符合预期|结果正确|正常工作|恢复正常|(?:内容|文字|原文|数据|文件|记录)(?:也|都|仍|仍然|保持|依然|始终){0,2}完整|不再(?:触发|发生|出现|闪退|崩溃)/;
   function coverage(s){
     return {repro:replay.test(s.replace(/(?:无法|不能|难以|未能|不可|不能再)复现/g,'')),all:paths.test(s),common:cause.test(s),proof:before.test(s)&&after.test(s)&&/回归/.test(s)&&positive.test(s)};
   }
@@ -114,7 +116,7 @@
         const subject=p.raw.replace(/^(?:请你|帮我|请|你帮我|麻烦|帮忙|需要你|给我)*(?:修复|优化|改好|修改|修好|解决|处理|修一下|修正|实现|开发|创建|给我做|做)(?:一下|下|好)?/,'').replace(/[!！。？?]+$/,'');
         row.body=(subject?(p.strategy==='plan'?'围绕「':'针对「')+subject+'」，':'')+(p.strategy==='plan'?'说明可行的做法、关键取舍和实施步骤，列出每一步怎样检查结果。等我确认后再动手。':'梳理复现条件，对比正常和异常过程，找出最早出现差异的位置。无法复现时，说明还缺哪些日志或环境信息。区分已证实的原因和待验证的猜测，先不改代码。');
         row.mode='local';delete row.engine;
-      }else if(!/只读|只分析|不改|不动|不修改|先不|暂不|不要改|保持原|不实施|只做排查|别改|不写代码/.test(row.title+row.body)){
+      }else if(!intentTools.defersRepair(row.title+row.body)&&!/只读|只分析|不改|不动|不修改|先不|暂不|不要改|保持原|不实施|只做排查|别改|不写代码/.test(row.title+row.body)){
         row.body=(row.body?end(row.body):'')+(p.strategy==='plan'?'等我确认再动手。':'只排查，不改代码。');
       }
     }
@@ -208,12 +210,12 @@
       if(/排查|调试|修复|分析|论证|权衡|拆解|规划|推理|仔细想|深度思考|复杂|风险|根因|详细|逐条|分别|同时|必须|至少|禁止|不超过/.test(p.raw))return false;
       return p.polish||/^(voice|writing|translate|summary|ui|general)$/.test(p.id);
     }
-    function forService(p,offline=false,rejected="") {
-      const packet=api.forService(p,offline);
+    function forService(p,offline=false,rejected="",focus="") {
+      const packet=api.forService(p,offline,focus);
       if(p.polish){
         if(!offline)packet.system+='\n改稿委托要让编辑在具体一句话上知道怎样取舍。推敲如果把句子改得规整反而不像作者本人，应该留什么、删什么。用动词写成自然委托，避免成串名词和禁止清单。';
         packet.system+='\n这是一条给文章编辑的委托。只知道“润色”还不知道怎样才算改好。结合原话和选中的方法，优先挑两三个能让编辑做出不同选择的具体要求，讲清哪些地方值得改、哪些作者自己的表达值得留下。没有原文时不判断文章已有哪种毛病，写成遇到这些情况时怎么处理。不要只把“润色”换成“自然流畅”，也不要把整套方法复述一遍。只改善润色本身。除非原话、补充或选用的个人方法明确要求，否则不追加修改说明、标注改动、前后对照或多个版本。';
-      }else if(!offline&&!p.stop&&p.strategy==='auto'){
+      }else if(!focus&&!offline&&!p.stop&&p.strategy==='auto'){
         packet.system+='\n最后做一次删减：想象我在聊天框里给熟悉的搭档发这条消息。直接把我的困扰写成对方能据此做决定的要求，只说一次。把你排除过的做法留在心里，别加“别只……”“不要只……”这类反驳或防御性解释。没有要求对照、验收或汇报，就别加流程和汇报任务。若原话已把对象和条件说清，一句自然完整的请求就够。';
       }
       if(referenceVideo(p))packet.system+='\n原话明确指定了参考片。请在委托里直接提到这条参考片，明确告诉创作者要向它学什么、哪些画面需要换成自己的内容。别把这个关联简化成平台风格。';
@@ -251,6 +253,7 @@
     }
     function accepts(raw,note,ro,m){
       if(m&&m.enabled&&learning.allows(raw+'\n'+note,m)){
+        if(m.category==='repair'&&(ro||intentTools.repairChoice(raw)))return false;
         const expansion=/(?:部署|提交|删除|修复|实施|重构|改动代码|改代码|写代码)/.test(learning.fullMethod(m).replace(/(?:不要|别|禁止|不|无需|不允许|不得)(?:直接)?(?:部署|提交|删除|修复|实施|重构|改动代码|改代码|写代码)/g,''));
         if(!(ro&&expansion))return true;
       }
@@ -358,6 +361,7 @@
       return row;
     }
     function revisionBase(row){
+      if(row.kept)return row.raw;
       const size=Number(row.applied?.tailLength||0);
       const body=size>0&&size<=row.body.length&&(row.applied.style==='exact'||row.applied.fixed)?row.body.slice(0,-size):row.body;
       return body?row.title+'\n'+body:row.title;
@@ -372,7 +376,10 @@
       if(old.mode==='manual')return false;
       if(old.feedback?.rating==='good'&&(old.strategy||'auto')===intent)return false;
       if(!old.star&&!old.trial&&['model','service'].includes(old.mode)){
+        if(intent==='auto'&&old.strategy==='prevent'&&intentTools.repairChoice(raw))return true;
         const prior=revisionBase(old)||"";
+        if(intent==='auto'&&api.normalizeKey(old.raw)===api.normalizeKey(raw)&&!old.note&&!old.applied?.tailLength&&!old.kept&&
+           (intentTools.lowGain(raw,prior)||intentTools.assumed(raw,prior)||intentTools.boundary(raw,prior)))return true;
         if(ungroundedSource(raw,prior)||intent==='auto'&&learning.polished(raw)&&!old.note&&old.applied?.style!=='exact'&&thinPolish(raw,prior))return true;
       }
       if(old.revision===2&&!old.star&&!old.trial)return true;
@@ -386,6 +393,7 @@
       return api.matchQuote(id,row,used);
     }
     function promptText(row){
+      if(row.kept)return row.raw;
       const body=row.body||'';
       return row.title+(!body||body.startsWith('\n')?'':'\n')+body;
     }

@@ -139,7 +139,7 @@ import Foundation
         try expect(try otherDB.methods(uid)[0]["enabled"] as? Bool==true,"external changes did not invalidate existing switch")
         let live=try store.methods()
         let ruleA:Obj=["name":"进度说明","cues":"周进度","category":"writing","text":"请分开已完成、未完成。","style":"blend","enabled":true,
-                       "when":"写进展时","project":"研发","include":"同步进度","exclude":"只改标题","principles":"把完成情况说清。","tips":"标出阻塞。","avoid":"按钮",
+                       "when":"写进展时","project":"研发","include":"同步进度","related":"同步进度","exclude":"只改标题","principles":"把完成情况说清。","tips":"标出阻塞。","avoid":"按钮",
                        "id":"remote","edition":999,"sources":["external"],"accessToken":"SHOULD_NOT_ESCAPE"]
         var ruleB=ruleA;ruleB["name"]="排期说明";ruleB["text"]="标明排期变化。";ruleB["cues"]="排期"
         let incoming:Obj=["confirmed":true,"records":[ruleA,ruleB],"snapshot":live]
@@ -155,6 +155,7 @@ import Foundation
         try expect(try otherDB.methods()[0]["include"] as? String=="同步进度" && one["exclude"] as? String=="只改标题" && one["project"] as? String=="研发" && two["tips"] as? String=="标出阻塞。","local corrections, project and outline survive reopening")
         try reject("reject duplicate restore"){_=try store.importMethods(["confirmed":true,"records":[ruleB],"snapshot":restored])}
         let portable=try store.portableMethods(restored)
+        try expect(portable[0]["related"] as? String=="同步进度","approved scopes survive method backup")
         let exported=try jsonText(portable)
         try expect(!exported.contains("SHOULD_NOT_ESCAPE") && !exported.contains("\"sources\"") && !exported.contains("\"id\"") && !exported.contains("\"edition\""),"no database IDs or profile credentials")
         let destination=try MethodExport.backup(portable,isolated:true)
@@ -175,7 +176,11 @@ import Foundation
         try expect(try otherDB.methods((one["id"] as! String)).count==1 && otherDB.methods((two["id"] as! String)).count==2,"only the chosen secondary method receives a new version")
         try reject("stale backup is not written"){_=try store.portableMethods(restored)}
         var exampleEdit=one;exampleEdit["exclude"]="不写周报";exampleEdit["text"]="不能替换正文"
+        exampleEdit["related"]="未审核的其他例句"
+        try reject("scope must refer to a saved example"){_=try store.correctExamples(exampleEdit,expected:one)}
+        exampleEdit["related"]="不写周报"
         let revised=try store.correctExamples(exampleEdit,expected:one)[0]
+        try expect(revised["related"] as? String=="不写周报","negative example scope updated")
         try expect(revised["exclude"] as? String=="不写周报" && revised["text"] as? String==one["text"] as? String,"example correction does not change the prompt")
         try reject("stale correction cannot overwrite a newer edition"){_=try store.correctExamples(exampleEdit,expected:one)}
         _=try otherDB.changeMethod(one["id"] as! String,enabled:false)
@@ -185,7 +190,7 @@ import Foundation
         let aID=try store.saveMethod(a)[0]["id"] as! String
         let baseline=try store.saveMethod(b),bID=baseline[0]["id"] as! String
         let requestRows:[[String:Any]]=[
-            ["id":aID,"include":"我要录开箱视频","exclude":"","text":"不能替换正文"],
+            ["id":aID,"include":"我要录开箱视频","exclude":"","related":"我要录开箱视频","text":"不能替换正文"],
             ["id":bID,"include":"我要录开箱视频","exclude":"演示数学题"]
         ]
         var group:Obj=["snapshot":baseline,"records":requestRows]
@@ -196,6 +201,9 @@ import Foundation
         group["records"]=bad
         try reject("invalid later correction rolls back the entire group"){_=try store.correctSet(group)}
         try expect(try otherDB.methods(bID).count==1,"no partial preference written")
+        bad=requestRows;bad[0]["related"]=String(repeating:"字",count:5001)
+        group["records"]=bad
+        try reject("oversize scope rejects entire group"){_=try store.correctSet(group)}
         group["records"]=[requestRows[1],requestRows[1]]
         try reject("duplicated selection rejected"){_=try store.correctSet(group)}
         group["records"]=requestRows
@@ -204,6 +212,12 @@ import Foundation
         let reloaded=try otherDB.methods()
         try expect(reloaded[0]["include"] as? String=="我要录开箱视频" && reloaded[1]["exclude"] as? String=="演示数学题","group visible to another database handle")
         try reject("outdated preview never overwrites corrections"){_=try store.correctSet(group)}
+        try expect(reloaded[0]["related"] as? String=="我要录开箱视频" && reloaded[1]["related"]==nil,"older corrections stay literal")
+        let long=String(repeating:"保留原文",count:70)
+        var exact:Obj=["mode":"original","raw":long,"key":long,"title":long,"body":"","kept":"clear"]
+        try expect(try store.insert(exact)["title"] as? String==long,"long original may be saved explicitly")
+        exact["title"]=long+"不一样"
+        try reject("do not allow a changed long title through the exception"){_=try store.insert(exact)}
         print("STORE_CHECKED",n)
     }
 }

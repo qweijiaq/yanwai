@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory(prefix='native-speed.',dir=str(workspace/'build
    row=json.loads(next(t[8:] for t in r.stdout.splitlines() if t.startswith('MEASURE ')))
    assert row['items']==n and len(row['opens'])==8 and all(c==min(55,n//2) for c in row['totals']),row
    assert all(len(row[k])==size for k,size in [('search',56),('find',32),('clear',8),('hints',8),('afterWrite',6),('small',32),('large',32)])
+   if (path/'src/web/intelligence.js').exists():
+    assert all(len(row[k])==32 for k in ('smartSmall','smartLarge'))
    summary={k:med(v) for k,v in row.items() if isinstance(v,list)}
    ms=float(next(t.split()[1] for t in r.stdout.splitlines() if t.startswith('STORE_MS ')))
    print(path.name,n,'read',round(ms,2),summary,flush=True)

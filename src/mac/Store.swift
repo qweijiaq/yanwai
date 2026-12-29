@@ -125,7 +125,8 @@ final class Library {
     func insert(_ result:Obj,trial:Bool=false) throws -> Obj {
         var d = result
         guard let key=d["key"] as? String,!key.isEmpty,let title=d["title"] as? String,!title.isEmpty,
-              let body=d["body"] as? String, (!body.isEmpty || (title.utf16.count<=160 && !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)),let raw=d["raw"] as? String,!raw.isEmpty,
+              let body=d["body"] as? String, (!body.isEmpty || (title.utf16.count<=160 && !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) ||
+                (d["mode"] as? String=="original" && title==d["raw"] as? String)),let raw=d["raw"] as? String,!raw.isEmpty,
               raw.utf16.count <= 5000, body.utf16.count < 48000 else { throw AppIssue("提示词缺少内容，未能保存") }
         let id = UUID().uuidString, now=Int64(Date().timeIntervalSince1970*1000)
         d["id"]=id;d["created"]=now;d["star"]=false;d.removeValue(forKey:"reason")
@@ -183,7 +184,7 @@ extension Library {
             changes=before;throw error
         }
     }
-    // A correction may change exactly two local fields. Compare the whole
+    // A correction may change only local examples and their approved scope. Compare the whole
     // row because another client can toggle matching without a new edition.
     func correctExamples(_ edited:Obj,expected:Obj)throws->[Obj]{
         try committed{
@@ -191,7 +192,7 @@ extension Library {
                   let current=try methods(id).first,sameMethod(current,expected),
                   current["enabled"] as? Bool==true else{throw AppIssue("这条方法有变化，请刷新后再纠正")}
             var next=current
-            for key in ["include","exclude"]{next[key]=edited[key] as? String ?? ""}
+            for key in ["include","exclude","related"]{next[key]=edited[key] as? String ?? ""}
             _=try appendEdition(next,example:current["example"] as? Bool==true)
             return try methods()
         }
@@ -210,7 +211,8 @@ extension Library {
                 guard let id=edit["id"] as? String,seen.insert(id).inserted,
                       var record=live.first(where:{$0["id"] as? String==id}),record["enabled"] as? Bool==true
                 else{throw AppIssue("请检查所选方法是否已启用")}
-                for key in ["include","exclude"]{
+                for key in ["include","exclude","related"]{
+                    if key=="related" && edit[key]==nil {continue}
                     guard let lines=edit[key] as? String,lines.utf16.count<=5000,
                           lines.split(whereSeparator:{$0.isNewline}).allSatisfy({$0.utf16.count<=420})
                     else{throw AppIssue("请检查例句长度")}
@@ -231,7 +233,7 @@ extension Library {
     }
     // Extra method fields live in the versioned payload, so an upgrade does
     // not need a schema change or a destructive backfill of older libraries.
-    private static let profileLimits=["project":40,"include":5000,"exclude":5000,"avoid":450,"when":300,"principles":3000,"tips":2000]
+    private static let profileLimits=["project":40,"include":5000,"exclude":5000,"related":5000,"avoid":450,"when":300,"principles":3000,"tips":2000]
     private static let portable=Set(["name","text","style","enabled","category","fixed","cues"]+Array(profileLimits.keys))
     private func sameProfile(_ a:Obj,_ b:Obj)->Bool{
         Self.profileLimits.keys.allSatisfy{(a[$0] as? String ?? "")==(b[$0] as? String ?? "")}
@@ -287,6 +289,15 @@ extension Library {
         for (key,limit) in Self.profileLimits{
             let value=try field(key,max:limit,required:false)
             if !value.isEmpty{d[key]=value}
+        }
+        if d["related"] != nil {
+            func lines(_ key:String)->[String]{
+                (d[key] as? String ?? "").components(separatedBy:.newlines)
+                    .map{$0.trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty}
+            }
+            let examples=Set(lines("include")+lines("exclude"))
+            guard lines("related").allSatisfy({$0.utf16.count<=420 && examples.contains($0)})
+            else{throw AppIssue("同类任务范围必须对应已保存的例句")}
         }
         guard (d["project"] as? String ?? "").rangeOfCharacter(from:.newlines)==nil,
               d["tips"]==nil || d["principles"] != nil,style != "exact" || d["principles"]==nil

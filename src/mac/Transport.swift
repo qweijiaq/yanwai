@@ -20,7 +20,7 @@ enum ModelTransport {
         guard checked.base==p.base,let endpoint=URL(string:checked.base+suffix),p.provider != "bundled" else{throw AppIssue("请检查基础地址")}
         if p.auth=="opencode" && endpoint.absoluteString != ModelProfile.goURL+suffix {throw AppIssue("请使用官方 Go 地址")}
         var r=URLRequest(url:endpoint,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:listing ? 16:58)
-        r.setValue("Yanwai/3.0.0 (macOS)",forHTTPHeaderField:"User-Agent")
+        r.setValue("Yanwai/3.1.0 (macOS)",forHTTPHeaderField:"User-Agent")
         r.setValue("application/json",forHTTPHeaderField:"Accept")
         if !secret.isEmpty {
             let key=try ModelProfile.validateKey(secret)

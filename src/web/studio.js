@@ -255,29 +255,96 @@ function askForMethods(raw,rows,accept){
   }
   s.change=refresh;refresh();
 }
-function rememberPicker(raw,ids){
-  const snapshot=ui.methods;
-  const plan=Tools.rememberSelection(snapshot,raw,ids,ui.project,ui.method);
+function smartPermission(){
+  if($('smart').disabled)return;
+  const profile=smartTarget(),enabled=!ui.config.smart;
+  const write=()=>call('setting',{name:'smart',value:enabled,confirmed:enabled,...profile});
+  const done=config=>{ui.config=config;drawSettings();$('smart').focus({preventScroll:true})};
+  if(!enabled){
+    $('smart').disabled=true;
+    write().then(done).catch(e=>{drawSettings();tell(err(e))});return;
+  }
+  const s=studioScreen('改写时让 AI 选方法');
+  studioNote(s,'只为当前连接开启','studio-emphasis');
+  studioNote(s,displayModel(profile.expectedProvider)+' · '+profile.expectedModel+'\n'+profile.expectedBase,'studio-quote');
+  studioHeading(s,'按回车后发送什么');
+  studioNote(s,'除原话和已选方法外，最多再发送 5 条已启用方法的名称和要点。模型在同一次改写中决定用哪几条，也可以都不用。');
+  studioNote(s,'每条要点最多 320 字，较短的方法可能包含全文。候选不含历史、例句、项目名、必留和原文附加字段。点候选提示可预览或取消本次发送。');
+  studioHeading(s,'什么时候不发送候选');
+  studioNote(s,'手选方法、跳过、已记住的组合、继续改和可以直接使用的原话，都不会自动添加候选。可随时在偏好设置中关闭。');
+  s.actions.append(studioButton('取消',studioBack,'smart-cancel'));
+  studioPrimary(s,'为此连接开启','smart-allow',()=>studioWrite(s,write,config=>{studioClose();done(config)}));
+}
+function inspectCandidates(){
+  const {candidates,personal}=ui.smartPreview||{};
+  if(!candidates?.length||ui.working)return;
+  const s=studioScreen('本次候选');
+  studioNote(s,'下面是随原话发给 '+shortName(activeEngine().model)+' 的候选。模型只在改写时选择，最多一共用三条。');
+  if(personal)studioNote(s,'本机已匹配　'+L.applied(personal).map(m=>m.name).join('、'),'studio-emphasis');
+  for(const m of candidates){
+    studioHeading(s,m.name);
+    studioNote(s,YanwaiIntelligence.excerpt(m),'studio-quote');
+  }
+  s.actions.append(studioButton('本次不发候选',()=>{
+    ui.personalChoice=personal?L.applied(personal).map(m=>m.id):'off';
+    studioClose();updateDraft();focusText($('draft'));
+  },'smart-local'));
+  studioPrimary(s,'返回原话','smart-return',studioBack);
+  studioStatus(s,'尚未发送');
+}
+on('smart-preview',inspectCandidates);
+function scopeRow(s,id,onChange){
+  let enabled=true,scope='';
+  const row=textElement('div','','scope-row');
+  const group=textElement('div',''),name=textElement('strong','同类任务也适用');
+  const detail=textElement('p','','studio-note');detail.id=id+'-detail';
+  group.append(name,detail);
+  const btn=studioButton('',()=>{enabled=!enabled;onChange()},id,'toggle');
+  btn.setAttribute('aria-label','同类任务也适用');btn.setAttribute('aria-describedby',detail.id);
+  btn.setAttribute('role','switch');btn.append(document.createElement('i'));
+  row.append(group,btn);s.body.append(row);
+  return (methods,value)=>{
+    scope=Tools.relatedScope(methods,value);
+    btn.disabled=!scope;
+    btn.setAttribute('aria-checked',String(!!scope&&enabled));
+    detail.textContent=!scope?'只记住本机首行。范围不明确或需要逐字保留时，不扩展匹配。':
+      enabled?'以后换个说法问「'+scope+'」也能匹配。原话的限制优先。':'只匹配相同首行，忽略空格和句末标点。';
+    return !!scope&&enabled;
+  };
+}
+function rememberPicker(raw,ids,mode=ui.method){
+  const snapshot=ui.methods,group=snapshot.filter(m=>ids.includes(m.id));
+  const line=L.instruction(raw).split('\n')[0].trim();
   const s=studioScreen('记住选择');
   const describe=rows=>rows.map(m=>m.name).join('、')||'未用个人方法';
-  studioNote(s,'只记住这句首行指令。以后遇到相同说法，会优先采用你选的方法。');
-  studioNote(s,plan.line,'studio-quote');
-  studioNote(s,'原先　'+describe(plan.before)+'\n以后　'+describe(plan.after),'studio-quote');
-  if(!plan.changes.length){
-    studioNote(s,'这组选择已经记住了。可以返回继续改写。');
-    return;
-  }
-  studioHeading(s,'将更新 '+plan.changes.length+' 条方法');
-  for(const change of plan.changes){
-    const m=snapshot.find(r=>r.id===change.id);
-    studioNote(s,(change.use?'优先使用':'跳过此方法')+'　'+m.name+'　·　'+(m.project||'通用')+'　·　第 '+m.edition+' 版 → 第 '+(m.edition+1)+' 版');
-  }
-  studioNote(s,'只改本机例句，通用方法的例句会跨项目生效。可从每条方法的历史版本恢复。');
-  studioPrimary(s,'确认并记住','remember-save',()=>studioWrite(s,()=>call('methodRemember',{confirmed:true,snapshot,records:plan.changes}),rows=>{
+  studioNote(s,line,'studio-quote');
+  const scope=scopeRow(s,'remember-similar',refresh);
+  const preview=studioNote(s,'','studio-quote');
+  const changes=textElement('div','','remember-list');s.body.append(changes);
+  studioNote(s,'例句只存本机。下次匹配将发送正文或已确认的要点。通用方法跨项目生效，可恢复旧版。');
+  let plan;
+  const save=studioPrimary(s,'确认并记住','remember-save',()=>studioWrite(s,()=>call('methodRemember',{confirmed:true,snapshot,records:plan.changes}),rows=>{
     ui.methods=rows;ui.personalChoice='auto';ui.retry=null;ui.retryPersonal=null;ui.issue='';hide('generation-issue');
-    studioClose();updateDraft();focusText($('draft'));tell('已记住这句的选择');
+    studioClose();updateDraft();focusText($('draft'));tell(plan.similar?'同类问题会优先用这组方法':'已记住这句的选择');
   }));
-  studioStatus(s,'本机保存');
+  function refresh(){
+    changes.replaceChildren();save.disabled=true;
+    try{
+      const similar=scope(group,line);
+      plan=Tools.rememberSelection(snapshot,raw,ids,ui.project,mode,similar);
+      plan.similar=similar;
+      preview.textContent='原先　'+describe(plan.before)+'\n以后　'+describe(plan.after);
+      if(plan.changes.length)changes.append(textElement('h3','将更新 '+plan.changes.length+' 条方法','studio-heading'));
+      for(const change of plan.changes){
+        const m=snapshot.find(r=>r.id===change.id);
+        const suffix=similar&&!Tools.relatedScope([m],line)?' · 仅这句':'';
+        changes.append(textElement('p',(change.use?'优先使用':'跳过此方法')+'　'+m.name+'　·　'+(m.project||'通用')+'　·　第 '+m.edition+' 版 → 第 '+(m.edition+1)+' 版'+suffix,'studio-note'));
+      }
+      save.disabled=!plan.changes.length;
+      studioStatus(s,save.disabled?'这组选择已记住':'只在本机保存');
+    }catch(e){preview.textContent=err(e);studioStatus(s,'尚未保存')}
+  }
+  refresh();
 }
 function picker(){
   const raw=draft(),s=studioScreen('本次方法');
@@ -358,19 +425,20 @@ function picker(){
   s.change=()=>{if(!search.dataset.composing)draw()};draw();
 }
 on('pick-methods',picker);
-function correctExample(m,raw,mode=ui.method,applied=null){
+function correctExample(m,raw,mode=ui.method,applied=null,autoPicked=false){
   const s=studioScreen('纠正匹配');
   studioNote(s,'「'+m.name+'」','studio-emphasis');
   const lead=L.instruction(raw).split('\n')[0];
   const field=studioField(s,'correction-text','记住这句话','一条简短的指令，不要附正文',420,lead,true);
-  studioNote(s,'仅在本机比较首行指令，忽略空格和句末标点。原话里的明确限制仍然优先。');
+  const scope=scopeRow(s,'correct-similar',refresh);
   if(!m.project&&ui.project)studioNote(s,'这是通用方法。记住的例句也会用于其他项目。');
-  const used=L.applied(Tools.reference(ui.methods,raw,ui.project,mode)).some(r=>r.id===m.id);
+  const used=autoPicked||L.applied(Tools.reference(ui.methods,raw,ui.project,mode)).some(r=>r.id===m.id);
   let use=!used;
   const group=textElement('div','','switcher');group.setAttribute('role','group');group.setAttribute('aria-label','以后如何处理');
   const buttons=[true,false].map((value,i)=>studioButton(value?'优先使用':'跳过此方法',()=>{use=value;refresh()},'correction-'+i));
   group.append(...buttons);s.body.append(group);
   const preview=studioNote(s,'','studio-quote');
+  const impact=studioNote(s,'');
   let edited;
   const save=studioPrimary(s,'确认并保存新版','correct-save',()=>studioWrite(s,()=>call('methodSave',{record:edited,correcting:m}),rows=>{
     ui.methods=rows;
@@ -382,18 +450,21 @@ function correctExample(m,raw,mode=ui.method,applied=null){
     save.disabled=true;
     const value=textIn(field).trim();
     try{
-      edited=Tools.example(m,value,use);
+      edited=Tools.example(m,value,use,scope([m],value));
       const issue=Tools.validate(edited);if(issue)throw Error(issue);
       const before=Tools.reference(ui.methods,value,ui.project,mode);
       const future=Tools.incoming(ui.methods,[edited]);
       future[0].example=!!m.example;
       const after=Tools.reference(future,value,ui.project,mode);
       const names=x=>L.applied(x).map(r=>r.name).join('、')||'未用个人方法';
-      preview.textContent='原先　'+names(before)+'\n以后　'+names(after);
+      preview.textContent=autoPicked?
+        '这次由 AI 选用「'+m.name+'」\n以后　'+(use?'本机优先使用':'本机和 AI 都跳过')+'「'+m.name+'」':
+        '原先　'+names(before)+'\n以后　'+names(after);
+      impact.textContent=use?'例句留在本机。匹配时会发送该方法的正文或已确认的要点。':autoPicked?'例句留在本机，不影响你手动选用。':'本机跳过这个方法，也不会把它加入候选。';
       if(use&&!L.applied(after).some(x=>x.id===m.id))throw Error('与原话限制、跳过词或其他方法冲突，请先调整方法');
       save.disabled=!!field.dataset.composing||L.profileKey(m)===L.profileKey(edited);
       studioStatus(s,'第 '+m.edition+' 版 → 第 '+(m.edition+1)+' 版');
-    }catch(e){preview.textContent=err(e);studioStatus(s,'尚未保存')}
+    }catch(e){impact.textContent='';preview.textContent=err(e);studioStatus(s,'尚未保存')}
   }
   s.change=refresh;refresh();
 }
@@ -437,7 +508,23 @@ function profileEditor(start,analysis=false){
   input('include','遇到这些例句优先使用','每行一条原话');
   input('exclude','遇到这些例句跳过','每行一条原话');
   const data=()=>Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,textIn(el).trim()]));
-  const render=()=>({...start,...data()});
+  // Removing an example also removes its permission to match related tasks.
+  const related=new Set((start.related||'').split('\n').filter(Boolean));
+  if(related.size){
+    studioHeading(s,'同类任务');
+    for(const line of [...related]){
+      const button=studioRow(s.body,YanwaiIntent.kind(line)||'仅匹配原句',line,()=>{
+        if(related.has(line))related.delete(line);else related.add(line);
+        button.setAttribute('aria-checked',String(related.has(line)));validate();
+      },'','check');
+      button.setAttribute('role','checkbox');button.setAttribute('aria-checked','true');
+    }
+  }
+  const render=()=>{
+    const row={...start,...data()};
+    const examples=new Set([row.include,row.exclude].join('\n').split('\n').map(v=>v.trim()));
+    row.related=[...related].filter(line=>examples.has(line)).join('\n');return row;
+  };
   const save=studioPrimary(s,'应用到草稿','profile-save',()=>{
     const m=render();
     V.profile=Object.fromEntries(L.profileFields.map(k=>[k,m[k]||'']));
@@ -672,14 +759,14 @@ async function replayScreen(after=null,projects=null,options={}){
   if(options.undo){
     const {before,current}=options.undo;
     studioRow(s.body,'撤回刚才对「'+before.name+'」的纠正','恢复之前的适用例句，保留版本记录',()=>{
-      const edited={...current,include:before.include||'',exclude:before.exclude||''};
+      const edited={...current,include:before.include||'',exclude:before.exclude||'',related:before.related||''};
       return studioWrite(s,()=>call('methodSave',{record:edited,correcting:current}),rows=>{
         ui.methods=rows;restart();tell('已恢复原来的匹配例句');
       });
     },'replay-undo','undo');
   }
   const rows=Tools.samples(ui.records,projects||[ui.project||'']);
-  studioNote(s,after?'比较保存前后会命中哪些方法。优先显示改动影响到的好用稿和收藏。':'比较当时用过的方法和现在的自动匹配。按项目去重，同句优先取好用版。');
+  studioNote(s,after?'比较保存前后会命中哪些方法。优先显示改动影响到的好用稿和收藏。':'比较当时用过的方法和现在的本机匹配。试跑不含模型临时选的方法，同句优先取好用版。');
   const counts=studioNote(s,'正在本机匹配…','studio-emphasis');
   if(!rows.length){
     counts.textContent='这个范围还没有历史记录';

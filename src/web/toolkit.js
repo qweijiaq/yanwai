@@ -6,8 +6,9 @@
   const L=load?require('./learning'):root.YanwaiLearning;
   const P=load?require('./core'):root.Poteto;
   const R=load?require('./routing'):root.YanwaiRouting;
-  const limits={name:60,cues:450,text:12000,fixed:3000,when:300,avoid:450,include:5000,exclude:5000,project:40,principles:3000,tips:2000};
-  const extras={when:'适用情形',avoid:'跳过这些词',include:'使用的例句',exclude:'跳过的例句',project:'所属项目',principles:'核心要求',tips:'可选做法'};
+  const I=load?require('./intent'):root.YanwaiIntent;
+  const limits={name:60,cues:450,text:12000,fixed:3000,when:300,avoid:450,include:5000,exclude:5000,related:5000,project:40,principles:3000,tips:2000};
+  const extras={when:'适用情形',avoid:'跳过这些词',include:'使用的例句',exclude:'跳过的例句',related:'同类任务例句',project:'所属项目',principles:'核心要求',tips:'可选做法'};
   const list=t=>String(t||'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
   const scope=s=>String(s||'').trim();
   function validate(m){
@@ -20,12 +21,18 @@
     if(m.style==='exact'&&(m.principles||m.tips))return '原文附加与智能拆解不能同时使用';
     if(m.tips&&!m.principles)return '请先写下核心要求';
     if(m.cues&&!L.cues(m.cues).some(k=>k.replace(/\s/g,'').length>=2))return '至少提供一条两字以上的触发说法';
+    const examples=new Set([...list(m.include),...list(m.exclude)]);
+    if(list(m.related).some(s=>!examples.has(s)))return '同类任务范围必须对应已保存的例句';
     const yes=new Set(list(m.include).map(R.key));
     if(list(m.exclude).some(s=>yes.has(R.key(s))))return '同一句话不能既使用又跳过';
     if([...list(m.include),...list(m.exclude)].some(s=>s.length>420||!R.key(s)))return '每条例句需要有内容，最多 420 字';
     return '';
   }
-  function example(m,raw,use){
+  function relatedScope(rows,raw){
+    if(!rows?.length||rows.some(m=>m.style!=='blend'||m.fixed?.trim()))return '';
+    return I.kind(L.instruction(raw).split('\n')[0]);
+  }
+  function example(m,raw,use,similar=false){
     const value=L.instruction(raw).split('\n')[0].trim();
     if(!value||value.length>420)throw Error('请把例句精简到 420 字以内');
     const result={...m};
@@ -34,6 +41,12 @@
       if(k===(use?'include':'exclude'))others.push(value);
       result[k]=others.join('\n');
     }
+    const type=similar&&relatedScope([m],value);
+    // The subset is explicit so pre-3.1 corrections stay literal. A new rule
+    // for a class supersedes its broad predecessor, not its exact exceptions.
+    const relatives=list(m.related).filter(t=>R.key(t)!==R.key(value)&&(!type||I.kind(t)!==type));
+    if(type)relatives.push(value);
+    result.related=relatives.join('\n');
     return result;
   }
   // Recommendation is a separate request. Use local ids only to bind the
@@ -121,19 +134,19 @@
   // Remember the actual selection, not the model's suggestion. A newly
   // selected method can displace one match but expose another, so replay
   // until the preview matches. More than three exclusions calls for review.
-  function rememberSelection(rows,raw,ids,project='',mode='auto'){
+  function rememberSelection(rows,raw,ids,project='',mode='auto',similar=false){
     const line=L.instruction(raw).split('\n')[0].trim();
     if(!line||line.length>420)throw Error('只可记住 420 字以内的首行指令');
     const wanted=new Set(ids),changes=[],updates=[],skip=new Set();
     if(!wanted.size||wanted.size>3||wanted.size!==ids.length)throw Error('请重新选择一到三条方法');
     const update=(m,use)=>{
       if(!m?.enabled||!L.available(m,project))throw Error('临时启用的方法只用于这次。要记住，请先在方法库启用。');
-      const next=example(m,line,use);
+      const next=example(m,line,use,similar);
       if(L.profileKey(next)===L.profileKey(m))return;
       const issue=validate(next);
       if(issue)throw Error(m.name+' · '+issue);
       updates.push(next);
-      changes.push({id:m.id,use,include:next.include,exclude:next.exclude});
+      changes.push({id:m.id,use,include:next.include,exclude:next.exclude,related:next.related});
     };
     for(const id of ids)update(rows.find(m=>m.id===id),true);
     const before=L.applied(reference(rows,line,project,mode));
@@ -225,7 +238,7 @@
     const joined=source.replace(/((?:即使|哪怕|就算|即便)?(?:暂时|目前|仍然)?(?:还没|没有|暂无|无|没)(?:有)?(?:新|任何)?(?:进展|消息|结果|回复|更新))[，,]\s*(?=也|仍)/g,'$1');
     for(const part of joined.split(/[，,。；;\n！!？?]/).map(x=>x.trim()).filter(Boolean)){
       const condition=part.match(/(?:(?:即使|哪怕|就算|即便)?(?:暂时|目前|仍然)?(?:还没|没有|暂无|无|没)(?:有)?(?:新|任何)?(?:进展|消息|结果|回复|更新).{0,6}(?:仍|也)|(?:没有|缺少|未有|未经).{0,12}(?:依据|证据|确认|同意|许可|允许|授权)(?:就|时)?(?:先)?(?:别|不要|不得|不能|不应)).{1,82}/)?.[0];
-      const strict=part.match(/(?:必须|务必|只(?:给|写|要|做|改|看|查|排查|输出|保留|分析)|请勿|(?<!要)不要|不得|(?<![分别识鉴类特个道告级性区])别|禁止|不改|不动|不写|不超过|至少|最多|保留|保持|不低于|不能|不删|不许|不准).{1,100}/)?.[0];
+      const strict=I.constraints(part).match(/(?:必须|务必|只(?:给|写|要|做|改|看|查|排查|输出|保留|分析)|请勿|(?<!要)不要|不得|(?<![分别识鉴类特个道告级性区])别|禁止|不改|不动|不写|不超过|至少|最多|保留|保持|不低于|不能|不删|不许|不准).{1,100}/)?.[0];
       const bound=part.match(/(?:不超过|至少|最多|不少于|不低于|至多)?\s*\d+(?:\.\d+)?\s*(?:个字|字|条|项|分钟|小时|天|行|次|页|元|秒|段|句|张|%|％|个)?(?:以内|以上|以下)/)?.[0];
       const clause=condition||strict||bound;
       for(const item of tokens(part)){
@@ -284,7 +297,7 @@
       return {index,row,issue,match,similar,selected:!issue&&!match&&!similar};
     });
   }
-  const api={limits,extras,validate,example,rememberSelection,optionsForAI,methodLabel,suggestMethods,readSuggestion,dissect,parseAnalysis,reference,incoming,samples,replay,checks,missingRequirements,imports,identity};
+  const api={limits,extras,validate,example,relatedScope,rememberSelection,optionsForAI,methodLabel,suggestMethods,readSuggestion,dissect,parseAnalysis,reference,incoming,samples,replay,checks,missingRequirements,imports,identity};
   root.YanwaiTools=api;
   if(load)module.exports=api;
 })(globalThis);

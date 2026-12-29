@@ -194,6 +194,7 @@
   const normalized = raw => String(raw || '').trim().normalize('NFC').replace(/[ \t]+/g,' ').replace(/[。！!？?]+$/u,'').trim();
   const normalizeKey = raw => normalized(raw) || String(raw || '').trim();
   const clean = s => String(s || '').replace(/<\|/g,'＜|').replace(/\|>/g,'|＞').replace(/<\/?think>/gi,'').replace(/\u0000/g,'');
+  const intentTools=typeof module!=='undefined'?require('./intent.js'):root.YanwaiIntent;
   const readonly = /只(?:出|交|给|需要)(?:一份)?(?:审查|检查|评估)?报告|只(读|看|排查|分析|要分析|解释|评[估审]|检查|提建议|要方案|需要.*?方案|给.*?方案|做.*?设计)|(?:别|不许|不要|不能|禁止|无需|暂时不|先不|不准|不得|不)(?:去|直接|实际|现在|再|动手)?(?:改(?:任何|动)?(?:代码|项目|文件|仓库|源码|程序|实现|原文)?(?=[，,。？！；\s]|$)|动(?:代码|文件|项目|仓库|源码|手)|修复|写代码|实现|执行|落地|做改动)|read[ -]?only|do not (?:edit|modify|change)/i;
   const restricted = /(?:别|只[能许读说看改做写给需]|不要|不得|别[再把给加改删写发动用提做上说设让]|不能|禁止|保留|不允许|不[要能可许动改加删用得]|必须|仅[限需]|不超过|不影响|保持|原[样封]|先不|避免|限于|不准|至[少多]|最多|不[超高低多小]于|不提供|无需|[Dd]on't|[Dd]o not|[Ww]ithout|[Oo]nly)/;
   function pick(raw) {
@@ -313,10 +314,11 @@
     return guide;
   }
 
+  const readOnlyRequest=s=>readonly.test(intentTools.constraints(s))||intentTools.defersRepair(s);
   function plan(raw, previous=[], version=0) {
     raw=String(raw||'').trim();
     if (!raw || raw.length>5000) throw Error('请输入 1 至 5000 个字符');
-    const topic = pick(raw), id = topic[0], ro = readonly.test(raw);
+    const topic = pick(raw), id = topic[0], ro = readOnlyRequest(raw);
     const k=Math.max(0,Number(version)||0);
     const direction = k % 3;
     const refs=refsFor(topic,raw,ro);
@@ -378,15 +380,15 @@
   const methodFacts=p=>p.personal?.style==='blend'?[p.personal,...(p.personal.also||[])].map(m=>m.principles?.trim()?m.principles+"\n"+(m.tips||""):m.text).join('\n'):'';
   const amounts=s=>s.replace(/\s/g,'').replace(/(?<=\d)[,，](?=\d{3}(?:\D|$))/g,'').match(/\d+(?:\.\d+)?(?:%|％|秒|天|元|字|行|倍|页|分钟|小时|毫秒|微秒|千克|公斤|帧|万|毫升|条|篇|人|次|个|℃|年|月|日|公里|米|[Mm][Ss]|[Pp][Xx])/g)||[];
   // The source request, not the nearest library card, determines the result.
-  function forService(p,offline=false) {
-    const request=[
+  function forService(p,offline=false,focus='') {
+    const request=focus?[focus]:[
       '你替用户向另一个 AI 交代任务。成稿只写改好的请求，不执行任务，不给出答案、示范成品、开场白或思考过程。让人可以直接复制去用。',
       offline?'先判断用户最终想拿到什么，哪些只是素材、例子、症状或限制。抓住原话中会改变做法的那个细节。想一想另一种看似合理但会让用户失望的结果，用具体措辞排除它，不要写出这段分析。':'想清楚实际要交付什么，分清素材、例子、症状与硬要求。找到哪个细节会改变做法，想一想用户在哪个具体场景下才会觉得问题解决了。用这点完善原话。不要展示分析。',
       '用熟人之间说话的语气，句子顺口，意思紧凑。不要重复问题、反复说“请”、加对方没提过的禁令，或写“结合上下文、信息不足再问我”等通用尾巴。优先写一个对这个任务有用的判断，别指定方案。',
       '沿用原话的口吻和立场，保留名称、原文引语、数值、对象、受众、明确限制和执行范围。不要把猜想当成事实，不替用户指定工具、功能、原因、负责人、数量或指标。原话没有交代由谁处理、哪天完成、材料是否到手，就不补写这些事实。用户没要求追问，就别在末尾追加索要材料、确认细节或等候回复的话。',
       p.polish?'篇幅服从编辑需要。把核心要求连成自然的一小段，只保留会影响润色结果的内容。':'内容够清楚就少改。简单要求一句话说完就停，不要再解释这句话。复杂任务可分段，关键动作或取舍要紧贴此事。如果把对象换掉还通用，就删掉那句。不要套通用流程、检查清单或总结。'
     ];
-    request.push('以下是可组合的方法库。按这次真正要交付的东西，挑出最相关的两三个互补角度，简单任务只用必要的。用它们发现原话没点透的具体取舍，融在同一段自然的话里。不要复述方法、罗列步骤或把猜测写成事实。不要把创作任务改成产品开发或验收。',catalog);
+    if(!focus)request.push('以下是可组合的方法库。按这次真正要交付的东西，挑出最相关的两三个互补角度，简单任务只用必要的。用它们发现原话没点透的具体取舍，融在同一段自然的话里。不要复述方法、罗列步骤或把猜测写成事实。不要把创作任务改成产品开发或验收。',catalog);
     if(p.stop)request.push('用户在叫停。只用一句话表达停止当前工作，不影响以后其他对话。不追加盘点、解释、追问、删除或任何善后工作。');
     if(!p.polish&&(p.id==='writing'||p.id==='voice'||p.id==='translate')){
       request.push('认清素材、成品、对象和媒介。让助手直接创作成品。参考作品只提取合适的表达手法，考虑读者或观众从哪里被吸引、该看懂什么。不要强行加例子或故事，不给字幕、脚本等加项目验收。');
@@ -401,9 +403,15 @@
   }
   function compactRequest(title,body){
     return !body && title.length>=6 && title.length<=150 &&
-      (/^(?:润色|改成|起草|精简|帮.{1,14}?(?:写|拟|起草|回|整理|改)|请|帮我|给我|替我|麻烦|想请|把|为|用|将|写|拟|整理|找出|分析|梳理|列出|比较|调整|修改|检查|提供|解释|设计|改写|提炼|翻译|保留|做|生成|根据|从|让|先|围绕|按|基于|推荐|给.{1,14}(?:写|起|拟|做))/.test(title)||/^[^。！？!?]{2,80}[，,：:]\s*(?:请你?|帮我|麻烦|替我|给我)(?:回|写|拟|起草|改|查|整理|回复|分析|比较|解释|把|看|处理|解决|设计|翻译|润色|将|做|找)/.test(title));
+      (/^(?:润色|改成|起草|精简|帮.{1,14}?(?:写|拟|起草|回|整理|改)|请|帮我|给我|替我|麻烦|想请|把|为|用|将|写|拟|整理|找出|分析|梳理|列出|比较|调整|修改|检查|提供|解释|设计|改写|提炼|翻译|保留|做|生成|根据|从|让|先|围绕|按|基于|推荐|给.{1,14}(?:写|起|拟|做))/.test(title)||/^(?:我)?想(?:用|给|向|让|为)[^。！？!?]{1,40}(?:解释|讲清|讲明|介绍|说明|讲解|举例|说清)/.test(title)||/^[^。！？!?]{2,80}[，,：:]\s*(?:请你?|帮我|麻烦|替我|给我)(?:先|再)?(?:回|写|拟|起|想|取|改|查|整理|回复|分析|比较|解释|把|看|处理|解决|设计|翻译|润色|将|做|找|判断|评估|优化|调整|核对|总结|列出)/.test(title));
   }
-  const canonicalLimit = s=>slim(s).replace(/(本地草稿|草稿|原始文件|原文件|本地数据|历史记录)不被删除/g,'不删$1').replace(/(?:不要|不得|别|不)删(?:除)?(?:任何|已有的?|原有的?)?/g,'不删').replace(/(?:不必|无需|不用|不需要|不要|不得|别|不)(?:提|写|解释|说明|交代)(?:及|明)?(?:任何|具体)?(?:事由|原因|理由)/g,'不写原因').replace(/(?:请勿|不要|不得|不许|不准|禁止|别)(?=写|说|加|改|提|编|删|动|用|讲|透露|展示|增加|改变|泄露|暴露|解释|剧透|使用)/g,'不');
+  const canonicalLimit = s=>slim(s)
+    .replace(/(?:不要|别|不必|无需|不用|不)(?:直接|先)?(?:给我|给出|下|给)(?:最终|明确)?结论/g,'不给结论')
+    .replace(/(?:不要|不许|不得|不能|别|禁止|不)承诺(?:任何)?(日期|时间|排期|期限)/g,'不承诺$1')
+    .replace(/(本地草稿|草稿|原始文件|原文件|本地数据|历史记录)不被删除/g,'不删$1')
+    .replace(/(?:不要|不得|别|不)删(?:除)?(?:任何|已有的?|原有的?)?/g,'不删')
+    .replace(/(?:不必|无需|不用|不需要|不要|不得|别|不)(?:提|写|解释|说明|交代)(?:及|明)?(?:任何|具体)?(?:事由|原因|理由)/g,'不写原因')
+    .replace(/(?:请勿|不要|不得|不许|不准|禁止|别)(?=写|说|加|改|提|编|删|动|用|讲|透露|展示|增加|改变|泄露|暴露|解释|剧透|使用)/g,'不');
   function fromService(p,answer,engine){
     const result=String(answer||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/^\s*```[^\n]*\n|\n```\s*$/g,'').trim();
     if(!result||/<think>|^\s*(我(?:已经|无法)|好的[，！]|作为一名|当然可以|以下是[为你])/i.test(result))throw Error('模型没有返回可直接使用的提示词，请重试');
@@ -421,7 +429,7 @@
       body=body.split(/(?<=[。！？])|(?=\n)/).filter(s=>!/(?:示例内容|示例里|示例中).{0,18}(?:新任务|带入|照搬|带到)|(?:不要|别|禁止)(?:把)?(?:示例|例子).{0,10}(?:任务里|带到|照搬)|只(?:输出|返回)(?:两行|成稿)|(?:下列|上述)(?:方法|要求)是可选|供编辑选择|不写出方法名|可选的切入点/.test(s)).join('').trim();
       if((!body&&!compactRequest(title,body))||/只返回能复制走的成稿|^供编辑|示例内容.{0,12}新任务|系统指令要求/.test(title+body))throw Error('结果中混入了编辑说明，请重新生成');
     }
-    if(p.id==='crash'&&!p.ro&&/优化|修|解决|处理/.test(p.raw)){
+    if(p.id==='crash'&&!p.ro&&!intentTools.repairChoice(p.raw)&&/优化|修|解决|处理/.test(p.raw)){
       if(!/偶尔|间歇|偶发|频繁|每次|必现|偶现|有时|随机/.test(p.raw)){
         title=title.replace(/间歇性|偶发性?|频繁|随机性?/g,'');
         body=body.replace(/(?:这次|这起|这个|当前的)?(?:间歇性|偶发性?|频繁|随机性?)(?=闪退|崩溃)/g,'');
@@ -459,7 +467,8 @@
       const lostTerm=protect(s).some(t=>!['一个','一段','一篇','一封','一组','一次','一版','一条'].includes(t)&&!norm.includes(slim(t)));
       const names=(s.match(/\b(?:[a-zA-Z]+[-._\/][a-zA-Z0-9_\/.-]+|Mac|iOS|iPad|Windows|macOS|Codex|Android|Linux|Claude|React|Vue|Antigravity|Figma|Excel|Word|PDF|Python|Swift)\b/g)||[]);
       const lostName=names.some(x=>!norm.includes(slim(x)));
-      const limit=s.match(/(?:别|不许|不要|不准|不得|不能|禁止|仅限|不超过|不影响|须保留|只出|只写|只做|只给|最多|不改|不动|无需|不覆盖|不删|别动|do not\b|don't\b).+/i);
+      // Questions such as 要不要 / 能不能 / 改不改 are not prohibitions.
+      const limit=intentTools.constraints(s).match(/(?:(?<![分别识鉴区类个])别|不许|不要|不准|不得|不能|禁止|仅限|不超过|不影响|须保留|只出|只写|只做|只给|最多|不改|不动|无需|不覆盖|不删|别动|do not\b|don't\b).+/i);
       if(/^(?:只出|只给|仅交付)报告$/.test(s)&&/(?:只|仅)(?:给|出|提交|交付|写|交|提供|输出)(?:一份)?(?:检查|审查)?报告/.test(all))continue;
       if(/^(?:不|不要|别)(?:改|动|更改|修改)代码$/.test(s)&&/(?:不|别|禁止|无需)(?:改动|修改|动|改|写)(?:任何|现有)?代码/.test(all))continue;
       if(/^(?:别|不要)像\s*AI\s*写的$/i.test(s)&&/套话|口头|口语|说话|原话|总结腔/.test(all))continue;
@@ -467,7 +476,7 @@
       if(lostTerm||lostName)keep.push(s);
       else if(limit&&!canonicalLimit(all).includes(canonicalLimit(limit[0])))keep.push(limit[0]);
     }
-    if(ro&&!/只读|不[改动写做]|(?:别|禁止)(?:直接)?(?:改|修|动)|(?:仅|只)(?:做)?(?:排查|分析|查看|诊断|定位)|只[分查给出报]|不(?:要|得)?(?:修|改|实施|动)|保持.*不变|无需修改|不做.*改/.test(all)&&!keep.length)keep.push('只分析，保持原内容不变');
+    if(ro&&!intentTools.defersRepair(all)&&!/只读|不[改动写做]|(?:别|禁止)(?:直接)?(?:改|修|动)|(?:仅|只)(?:做)?(?:排查|分析|查看|诊断|定位)|只[分查给出报]|不(?:要|得)?(?:修|改|实施|动)|保持.*不变|无需修改|不做.*改/.test(all)&&!keep.length)keep.push('只分析，保持原内容不变');
     return [...new Set(keep)];
   }
 
@@ -574,7 +583,7 @@
     const text=available.find(s=>specific[id]?.test(s))||available.find(s=>keys[id]?.test(s));
     return text ? text.slice(0,96)+(text.length>96?'…':'') : '';
   }
-  const api={scope:s=>readonly.test(s),normalizeKey,reference,plan,finish,forService,fromService,matchQuote,library,topics:topics.map(t=>t[0])};
+  const api={scope:readOnlyRequest,normalizeKey,reference,plan,finish,forService,fromService,matchQuote,library,topics:topics.map(t=>t[0])};
   const engine=(typeof module!=='undefined'?require('./modes.js'):root.YanwaiModes)(api);
   root.Poteto=engine;
   if(typeof module!=='undefined')module.exports=engine;

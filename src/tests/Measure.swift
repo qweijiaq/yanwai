@@ -45,10 +45,12 @@ extension PotetoApp {
                 }
                 // Count an actual input event, matching and synchronous layout,
                 // not just string operations. Never change the saved catalogue.
-                const catalogue=ui.methods,small=[],large=[];
+                const catalogue=ui.methods,originalConfig=ui.config,small=[],large=[],smartSmall=[],smartLarge=[];
+                const hasSmart=typeof drawSmart==='function';
                 const examples=['请优化这个日记的叙述顺序','能把这份演讲的章节结构列成提纲吗','这句话换成英语怎么说','请翻译商品说明，保留专有名词'];
                 try{
-                  for(const [n,timer] of [[44,small],[1000,large]]){
+                  for(const [n,timer,enabledTimer] of [[44,small,smartSmall],[1000,large,smartLarge]]){
+                    ui.config=originalConfig;
                     ui.methods=Array.from({length:n},(_,i)=>({
                       id:'test-only-'+i,edition:1,category:'writing',name:'临时示例'+i,text:'使用具体例子，保留原文的事实。',enabled:true,style:'blend',
                       cues:(i===0?'翻译':i===1?'列提纲':'文稿审查'+i)+'，草拟回复'+i+'，检查内容'+i+'，编辑草稿'+i
@@ -58,9 +60,22 @@ extension PotetoApp {
                       await measure(timer,()=>type('draft',raw));
                       if(i%4===3 && ui.ruleMatch?.method.id!=='test-only-0')throw Error('lost literal cue: '+n);
                     }
+                    if(hasSmart){
+                      // Dry-run the same local input event with an approved
+                      // synthetic profile. Never press Send or persist it.
+                      ui.config={...originalConfig,smart:true,generation:{...originalConfig.generation,active:{provider:'custom',model:'measure'}}};
+                      ui.methods[2]={...ui.methods[2],name:'决策伙伴',text:'考虑哪些证据会改变判断。'};
+                      ui.methods[3]={...ui.methods[3],name:'比较选项的利弊',text:'维护的时间可能用在什么地方？'};
+                      const drafts=['这个工具还值得继续开发吗？','给这个项目加新功能有没有必要继续做下去？','把这份报表整理一下','现在数据统计页面看着很乱，帮我优化布局'];
+                      for(let i=0;i<32;i++){
+                        await measure(enabledTimer,()=>type('draft',drafts[i%4]));
+                        if(i%4===0&&ui.smartPreview?.candidates.length!==2)throw Error('smart preview incomplete');
+                      }
+                    }
                   }
-                }finally{ui.methods=catalogue}
-                return JSON.stringify({items,opens,search,find,clear,hints,totals,afterWrite,small,large});
+                }finally{ui.methods=catalogue;ui.config=originalConfig}
+                if(ui.working)throw Error('unexpected model request');
+                return JSON.stringify({items,opens,search,find,clear,hints,totals,afterWrite,small,large,...(hasSmart?{smartSmall,smartLarge}:{})});
                 """
                 guard let json=try await web.callAsyncJavaScript(js,arguments:["expected":count],in:nil,contentWorld:.page) as? String else{throw AppIssue("missing timings")}
                 guard !panel.isVisible,!NSApp.isActive else{throw AppIssue("foreground not allowed")}
