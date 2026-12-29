@@ -5,7 +5,7 @@ extension PotetoApp {
     func audit(){
         Task { @MainActor in
             do{
-                guard selfTesting,let store=library else{throw AppIssue("requires isolated mode")}
+                guard selfTesting,!panel.isVisible,!NSApp.isActive,let store=library else{throw AppIssue("requires isolated mode")}
                 let t=Date()
                 let count=try store.read().count
                 let loading=Date().timeIntervalSince(t)*1000
@@ -43,9 +43,27 @@ extension PotetoApp {
                   if(ui.records[0].star!==expected||ui.records[0].id!==before.id)throw Error("stale archive after toggle");
                   backToDraft();
                 }
-                return JSON.stringify({items,opens,search,find,clear,hints,totals,afterWrite});
+                // Count an actual input event, matching and synchronous layout,
+                // not just string operations. Never change the saved catalogue.
+                const catalogue=ui.methods,small=[],large=[];
+                const examples=['请优化这个日记的叙述顺序','能把这份演讲的章节结构列成提纲吗','这句话换成英语怎么说','请翻译商品说明，保留专有名词'];
+                try{
+                  for(const [n,timer] of [[44,small],[1000,large]]){
+                    ui.methods=Array.from({length:n},(_,i)=>({
+                      id:'test-only-'+i,edition:1,category:'writing',name:'临时示例'+i,text:'使用具体例子，保留原文的事实。',enabled:true,style:'blend',
+                      cues:(i===0?'翻译':i===1?'列提纲':'文稿审查'+i)+'，草拟回复'+i+'，检查内容'+i+'，编辑草稿'+i
+                    }));
+                    for(let i=0;i<32;i++){
+                      const raw=examples[i%examples.length];
+                      await measure(timer,()=>type('draft',raw));
+                      if(i%4===3 && ui.ruleMatch?.method.id!=='test-only-0')throw Error('lost literal cue: '+n);
+                    }
+                  }
+                }finally{ui.methods=catalogue}
+                return JSON.stringify({items,opens,search,find,clear,hints,totals,afterWrite,small,large});
                 """
                 guard let json=try await web.callAsyncJavaScript(js,arguments:["expected":count],in:nil,contentWorld:.page) as? String else{throw AppIssue("missing timings")}
+                guard !panel.isVisible,!NSApp.isActive else{throw AppIssue("foreground not allowed")}
                 print("STORE_MS",loading); print("MEASURE",json)
                 fflush(stdout);NSApp.terminate(nil)
             }catch{print("FAILED",error as NSError,(error as NSError).userInfo);fflush(stdout);exit(1)}

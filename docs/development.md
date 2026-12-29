@@ -18,16 +18,21 @@ bash src/tests/feedback-store.sh
 python3 src/tests/loopback.py
 src/build.sh service-audit
 python3 src/tests/service.py
+python3 src/tests/studio.py
+npm run test:speed
 ```
 
 - 核心规则测试覆盖意图识别、提示词生成、方法匹配、反馈和合并候选。浏览器测试使用模拟回复。
 - 数据库测试使用独立目录，检查写入、冲突、撤销和重开。传输测试只访问本机模拟接口。
-- `service-audit` 生成独立的隐藏 WebKit 测试应用。最后一条命令启动本机回环服务，检查首次连接、改写、取消授权、整理历史、审核合并和重启后撤销。不会发起真实计费请求。
+- `service-audit` 生成独立的隐藏 WebKit 测试应用。`service.py` 启动本机回环服务，检查首次连接、改写、取消授权、整理历史、审核合并和重启后撤销。不会发起真实计费请求。
+- `studio.py` 使用独立测试库，覆盖批量导入、失败后手动重试、指定第二条方法、历史试跑、纠正与撤回、拆解、跨项目隔离、备份恢复、AI 帮选及记住组合后重新匹配。测试显式比较重试前后的请求体，并检查模型请求数。它不操作当前用户的剪贴板。
+- `npm run test:speed` 在隐藏窗口测 16 版和 3,000 版模拟记录，另用 44 条与 1,000 条模拟方法测试输入。计时含同步布局，不含模型请求和屏幕合成。可用 `python3 src/tests/speed.py /path/to/old "$PWD" "$PWD" /path/to/old` 交替测两个源码目录。
+- `src/tests/routing.cjs` 含 127 条合成回归样例及额外边界检查。回归数据参与过规则调试，不能作为真实用户准确率。
 - `src/build.sh audit` 仅供旧版本兼容回归，依赖另备的旧权重，不参与正式构建或发布。
 
 ## 可选的真实服务测试
 
-仅在获准使用本机 OpenCode Go 和相应额度时执行。先编译 `service-audit`，下面的测试只用新目录和合成示例。第一组测试两条方法组合后的在线改写及重开复用。第二组测试历史提炼和全局总结，会产生多次模型请求。
+仅在获准使用本机 OpenCode Go 和相应额度时执行。先编译 `service-audit`，下面的测试只用新目录和合成示例。第一组测试两条方法组合后的在线改写及重开复用。第二组测试历史提炼和全局总结，会产生多次模型请求。最后一组通常使用四次合成数据请求，遇到模型假定材料已提供时会再模拟一次手动重新试写，覆盖多方法反馈、试写、拆解、AI 推荐和重开后的本机匹配。
 
 ```bash
 app="$PWD/build/ServiceAudit.app/Contents/MacOS/Yanwai"
@@ -37,4 +42,5 @@ for stage in combined combined-reopen; do
 done
 d=$(mktemp -d "$PWD/build/service-live.XXXXXX")
 ALLOW_GO_FIXTURES=yes POTETO_DATA_DIR="$d" POTETO_AUDIT=service-live "$app"
+python3 src/tests/studio.py --live
 ```

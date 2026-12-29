@@ -19,6 +19,7 @@ for(const name of ['auto','light','dark'])on(name+'-theme',async()=>{
 });
 const starterClips=['保留现有功能和操作习惯。','只分析原因，先别改代码。','用同一份数据对照修改前后的结果。','说得自然一点，删掉空话和套话。'];
 function loadDesk(d){
+  ui.project=typeof d.project==='string'?d.project:'';
   setTheme(d.theme);
   ui.clips=Array.isArray(d.clips)?d.clips.filter(c=>typeof c==='string'&&c.length>0):starterClips.slice();
 }

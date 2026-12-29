@@ -28,6 +28,7 @@ class Mock(BaseHTTPRequestHandler):
         assert self.headers['Authorization'].startswith('Bearer ')
         if model=='redirect':
             self.send_response(307);self.send_header('Location','/v1/forbidden');self.end_headers();return
+        if model in ('402','429'): return self.reply({'error':'quota'},code=int(model))
         if model=='fail': return self.reply({'error':'private'},code=401)
         if model=='timeout': return self.reply({'choices':[{'finish_reason':'length'}]})
         if model=='noresult':return self.reply({'choices':[]})

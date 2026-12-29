@@ -10,18 +10,21 @@ const rows=[
  m('4','包裹查询','快递','包裹查询时先说明怎么查包裹，再说明预计送达时间。'),
  m('5','我的独立要求','论文','保留所有参考文献。',{style:'exact'})
 ]
-let methods=rows.slice(0,1),writes=[],errors=[],fail=false,delay=false,cloud=0
+let veto=false,synthesis=0,methods=rows.slice(0,1),writes=[],errors=[],fail=false,delay=false,cloud=0
 const config={hot:0,shortcuts:['⌃⌥P'],pin:false,registered:true,autosave:true}
 const snapshot=()=>({methods,undoBatch:'',undoCount:0})
 async function bridge(o){
  switch(o.action){
- case 'ready':return {...snapshot(),config,records:[],cap:636,methodSeed:true}
+ case 'ready':return {...snapshot(),config,records:[{id:'a',raw:'写周报',title:'整理这周的进度。',body:'',mode:'service',key:'写周报',created:100,applied:{id:'1',name:'周报摘要',edition:1,style:'blend'}}],cap:636,methodSeed:true}
  case 'methodSnapshot':return snapshot()
  case 'rewrite':cloud++;throw Error('unexpected')
  case 'infer':
   if(delay)await new Promise(r=>setTimeout(r,400))
   if(fail)throw Error('offline unavailable')
-  return o.prompt.includes('每行依次')?'2,3':'先说明怎么查包裹，再说预计送达时间。'
+  if(o.prompt.includes('每行依次'))return '2,3'
+  synthesis++
+  if(veto)return 'SKIP'
+  return '先说明怎么查包裹，再说预计送达时间。'
  case 'methodCombine':
   writes.push(o)
   if(JSON.stringify(o.snapshot)!==JSON.stringify(methods))throw Error('方法库已有变化')
@@ -62,7 +65,15 @@ await withBrowser(async b=>{
   assert.equal(await at('.vault-row').count(),1)
   delay=true;await click('method-summary');await click('merge-stop');delay=false
   await page.waitForTimeout(500);assert.equal(writes.length,0);assert.equal(await at('.vault-row').count(),1)
+  veto=true;await click('method-summary');await id('merge-apply').waitFor()
+  assert.equal(await at('.merge-group').count(),1)
+  assert.match(await id('merge-view').innerText(),/暂时分开/)
+  assert.match(await id('merge-view').innerText(),/包裹查询/)
+  assert(await id('merge-apply').isDisabled());assert.equal(writes.length,0)
+  await shapes();await shot('separate')
+  await key('Escape');veto=false;const firstPass=synthesis
   await click('method-summary');await id('merge-apply').waitFor()
+  assert(synthesis>firstPass,'a new review retries full-text verification after a veto')
   assert.equal(await at('.merge-group').count(),2)
   assert(await id('merge-apply').isDisabled())
   assert.match(await id('merge-view').innerText(),/5 条个人方法/)
@@ -72,7 +83,14 @@ await withBrowser(async b=>{
   await edit.focus();await page.keyboard.press('End');await page.keyboard.insertText('保留门店名。')
   assert(await id('merge-apply').isDisabled())
   await shot('edit')
-  await check.click();await click('merge-apply')
+  await check.click();await click('merge-replay')
+  await id('replay-case-0').waitFor()
+  assert.match(await id('replay-case-0').innerText(),/写周报/)
+  await key('Escape')
+  assert(await id('merge-apply').isEnabled())
+  assert.equal(writes.length,0)
+  assert.match(await edit.innerText(),/保留门店名/)
+  await click('merge-apply')
   assert.equal(await page.evaluate(()=>document.activeElement.id),'method-no')
   await key('Escape');assert.equal(writes.length,0)
   assert.equal(await page.evaluate(()=>document.activeElement.id),'merge-apply')

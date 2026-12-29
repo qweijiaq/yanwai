@@ -1,5 +1,6 @@
 'use strict';
 const L=window.YanwaiLearning;
+const Tools=window.YanwaiTools;
 const V={area:'mine',mode:'list',origin:'composer',fromForm:'list',draft:null,selected:new Set(),items:[],style:'blend',
   automatic:true,revision:0,loading:false,focus:null,locked:null,learning:null,target:null,confirmed:null};
 async function loadMethods(result) {
@@ -10,7 +11,7 @@ async function loadMethods(result) {
   }
 }
 function personalMatch(raw,choice=ui.personalChoice,mode=ui.method){
-  const candidate=L.choose(raw,ui.methods,choice,m=>Poteto.canApply(raw,mode,m));
+  const candidate=L.choose(raw,ui.methods,choice,m=>Poteto.canApply(raw,mode,m),ui.project);
   if(!candidate)return null;
   const allowed=Poteto.canApply(raw,mode,candidate.method);
   return allowed?candidate:null;
@@ -22,7 +23,7 @@ function priorPersonal(row,strategy){
   if(prior.also?.length){
     const used=[prior,...prior.also];
     const same=ui.methods.filter(m=>used.some(r=>r.id===m.id&&r.edition===m.edition));
-    const choice=L.choose(row.raw,same,'auto',m=>Poteto.canApply(row.raw,strategy,m));
+    const choice=L.choose(row.raw,same.filter(m=>m.enabled),used.map(m=>m.id),m=>Poteto.canApply(row.raw,strategy,m),ui.project);
     if(choice?.method.id===prior.id)return choice.method;
   }
   return personalMatch(row.raw,prior.id,strategy)?.method||null;
@@ -30,7 +31,7 @@ function priorPersonal(row,strategy){
 function drawPersonal(raw,visible=true,retry=false){
   const pick=visible?personalMatch(raw):null;
   const manual=ui.personalChoice!=='off'&&ui.personalChoice!=='auto';
-  const prepared=manual&&(!raw||!pick)&&ui.methods.find(x=>x.id===ui.personalChoice);
+  const prepared=manual&&(!raw||!pick)&&ui.methods.find(x=>x.id===(Array.isArray(ui.personalChoice)?ui.personalChoice[0]:ui.personalChoice));
   const skipped=visible&&!pick&&ui.personalChoice==='off'&&personalMatch(raw,'auto');
   const method=pick?.method||skipped?.method||prepared;
   ui.ruleMatch=pick;
@@ -85,7 +86,7 @@ function leaveVault(){
 }
 function vaultFace(mode,title){
   V.mode=mode;
-  for(const id of ['merge-view','merge-stop','merge-apply','merge-undo','method-bulk','method-refresh','method-summary','browse','method-form','skill-form','evidence','gathering','vault-tabs','add-method','toggle-all','vault-status','editor-actions','export-actions','learn','from-history','show-groups','editor-guidance','restore-cancel','vault-filter','vault-note','trial-view','trial-actions'])hide(id);
+  for(const id of ['method-studio','merge-replay','merge-view','merge-stop','merge-apply','merge-undo','method-bulk','method-refresh','method-summary','browse','method-form','skill-form','evidence','gathering','vault-tabs','add-method','toggle-all','vault-status','editor-actions','export-actions','learn','from-history','show-groups','editor-guidance','restore-cancel','vault-filter','vault-note','trial-view','trial-actions'])hide(id);
   $('vault-bottom').hidden=mode==='thinking';
   put('vault-title',title);put('vault-status','');
   $('vault-back').setAttribute('aria-label',mode==='list'?'返回编辑器':'返回');
@@ -115,9 +116,9 @@ function drawBrowse(area=V.area,reset=false){
   if(reset)setText('method-query','');
   show('vault-status');
   $('vault-filter').hidden=area==='organize';
-  $('show-groups').hidden=area!=='mine';$('from-history').hidden=area!=='organize'||ui.records.length===0;
+  $('show-groups').hidden=area!=='mine';$('from-history').hidden=area!=='organize'||bookIndex().rows.length===0;
   if(area==='mine'){
-    show('method-refresh');show('method-summary');show('method-bulk');
+    show('method-studio');show('method-refresh');show('method-summary');show('method-bulk');
     syncMethods();
   }
   $('browse').scrollTop=0;
@@ -161,7 +162,7 @@ function drawLearningSuggestion(active){
       show('suggest-learning');hide('ideas');return;
     }
   }
-  if(ui.records.length<3)return;
+  if(bookIndex().rows.length<3)return;
   const groups=indexedGroups();
   for(const group of groups){
     if(group.category==='other')continue;
@@ -176,19 +177,37 @@ function drawLearningSuggestion(active){
     show('suggest-learning');hide('ideas');return;
   }
 }
+const participation=(r,id)=>L.applied(r.applied).find(x=>x.id===id);
+function relatedRecord(r,m){
+  if(!L.available(m,r.project||''))return false;
+  if(participation(r,m.id)||m.sources?.includes(r.id))return true;
+  if(r.applied||!m.enabled||r.personalSkipped)return false;
+  // When the record has no attribution, consider the actual current
+  // combination, not every same-topic rule in isolation. Reuse it for all
+  // rows in the method list. New snapshots own new caches.
+  const ix=bookIndex();
+  if(ix.decisionMethods!==ui.methods){ix.decisionMethods=ui.methods;ix.decisions=new WeakMap()}
+  let ids=ix.decisions.get(r);
+  if(!ids){
+    const best=Tools.reference(ui.methods,r.raw,r.project||'',r.requestMode||'auto');
+    ix.decisions.set(r,ids=new Set(L.applied(best).map(item=>item.id)));
+  }
+  return ids.has(m.id);
+}
 function unseen(m,items){
   const ix=bookIndex(),cache=ix.pending??=new WeakMap();
   const old=cache.get(m);
-  if(old?.items===items)return old.fresh;
-  const set=new Set(m.sources||[]),fresh=items.filter(r=>!set.has(r.id)&&Math.max(r.created,r.feedback?.updated||0)>m.modified);
-  cache.set(m,{items,fresh});return fresh;
+  if(old?.items===items&&old.methods===ui.methods)return old.fresh;
+  const set=new Set(m.sources||[]),fresh=items.filter(r=>!set.has(r.id)&&Math.max(r.created,r.feedback?.updated||0)>m.modified&&relatedRecord(r,m));
+  cache.set(m,{items,fresh,methods:ui.methods});return fresh;
 }
 function targetFor(items){
   const own=indexedGroups().find(g=>g.items===items);
   const key=own?.category||(items[0]&&L.category(items[0]));
   if(!key||key==='other'||(!own&&!items.every(d=>L.category(d)===key)))return null;
-  const same=ui.methods.filter(m=>m.category===key&&!m.example);
-  return same.find(m=>items.some(d=>d.applied?.id===m.id||m.sources?.includes(d.id)))||same[0]||null;
+  const same=ui.methods.filter(m=>m.category===key&&!m.example&&L.available(m,ui.project));
+  const relevant=same.filter(m=>items.every(d=>relatedRecord(d,m)));
+  return relevant.length===1?relevant[0]:null;
 }
 function matchControls(){
   const rows=ui.methods;
@@ -239,18 +258,22 @@ function filterVault(){
     $('merge-undo').hidden=!V.undoBatch;
     const groups=indexedGroups();
     const triggers=m=>m.cues?.trim()||L.suggestCues(m.name,m.category);
-    const rows=ui.methods.filter(m=>contains(m.name,L.fullMethod(m),triggers(m),L.categories[m.category]?.[0]||''));
+    const rows=ui.methods.filter(m=>contains(m.name,m.project||'',m.when||'',m.text,L.fullMethod(m),triggers(m),L.categories[m.category]?.[0]||''));
     if(!rows.length)messageRow(keyword?'没有匹配的方法。试试换个关键词。':'点「新方法」粘贴提示词，也可以从历史里整理。');
     for(const method of rows){
       const matched=bookIndex().byMethod.get(method.id)||[];
       const examples=method.sources?.length||0;
       const status=[L.categories[method.category]?.[0]||'我的方法'];
+      if(method.project)status.unshift(method.project);
       if(method.example)status.push('示例');
       if(method.edition>1)status.push('第 '+method.edition+' 版');
       if(examples)status.push('来自 '+examples+' 条原话');
-      const current=matched.filter(d=>d.applied.edition===method.edition);
-      const good=current.filter(d=>d.feedback?.rating==='good').length,pending=current.filter(pendingOutcome).length;
+      const current=matched.filter(d=>participation(d,method.id)?.edition===method.edition);
+      const solo=current.filter(d=>!d.applied.also?.length);
+      const good=solo.filter(d=>d.feedback?.rating==='good').length,pending=solo.filter(pendingOutcome).length;
+      const joint=current.filter(d=>d.applied.also?.length&&d.feedback?.rating==='good').length;
       if(matched.length)status.push('用过 '+matched.length+' 次');
+      if(joint)status.push('组合好用 '+joint+' 次');
       if(good)status.push('本版好用 '+good+' 次');
       if(pending)status.push('待跟进 '+pending);
       const open=()=>editMethod(method,'list');
@@ -260,7 +283,7 @@ function filterVault(){
       const newer=group&&unseen(method,group.items);
       if(newer?.length>=2&&!method.example){
         const action=textElement('button',newer.length+' 条新例子','textbtn link');
-        action.onclick=()=>chooseSamples(group.items,group.name,method);a.append(action);
+        action.onclick=()=>chooseSamples(newer,group.name,method);a.append(action);
       }
       const toggle=textElement('button','','toggle');
       toggle.append(document.createElement('i'));toggle.setAttribute('role','switch');
@@ -377,14 +400,16 @@ function methodFromResult(){
   editMethod({name:name+'方法',cues,text:Poteto.revisionBase(d),category:cat,style:'blend',enabled:true,sources:d.id?[d.id]:[]},'exit','这是当前稿的副本。已略去本机附加内容，删掉一次性要求后再保存。',[d]);
 }
 function normalizeFields(m){
-  return JSON.stringify([m.name.trim(),(m.cues||'').trim(),m.text.trim(),(m.fixed||'').trim(),m.style,!!m.enabled]);
+  return JSON.stringify([m.name.trim(),(m.cues||'').trim(),m.text.trim(),(m.fixed||'').trim(),m.style,!!m.enabled,L.profileKey(m)]);
 }
 function methodData(){
   const name=textIn($('method-name')).trim(),cues=textIn($('method-cues')).trim(),text=textIn($('method-text')).trim();
   const existing=V.draft;
   const unchanged=existing?.id&&existing.name===name&&(!cues||existing.cues===cues||cues===L.suggestCues(name,existing.category));
   const category=unchanged&&L.categories[existing.category]?existing.category:L.infer(name,cues,text,existing?.category);
-  return {...V.draft,name,cues,text,fixed:textIn($('method-must')).trim(),style:V.style,enabled:V.automatic,category};
+  const profile={...V.profile};
+  if(V.style==='exact'||text!==V.profileSource){profile.principles='';profile.tips=''}
+  return {...V.draft,...profile,name,cues,text,fixed:textIn($('method-must')).trim(),style:V.style,enabled:V.automatic,category};
 }
 function formChanged(){
   if(!V.draft)return false;
@@ -395,6 +420,9 @@ function editMethod(m=null,from='list',banner='',evidence=[],original=null){
   V.trial=null;
   V.fromForm=from;V.evidence=evidence;
   V.draft=m?{...m}:{name:'',cues:'',text:'',style:'blend',enabled:true,category:'other',sources:[]};
+  if(!V.draft.id&&V.draft.project===undefined)V.draft.project=ui.project;
+  V.profile=Object.fromEntries(L.profileFields.map(k=>[k,V.draft[k]||'']));
+  V.profileSource=V.draft.text.trim();
   V.style=V.draft.style;V.automatic=V.draft.enabled;
   V.initial=normalizeFields(original||V.draft);
   V.baseMethod=original||m;
@@ -403,7 +431,7 @@ function editMethod(m=null,from='list',banner='',evidence=[],original=null){
   setText('method-must',V.draft.fixed||'');openMust(!!V.draft.fixed);
   put('method-banner',banner);$('method-banner').hidden=!banner;
   if(!evidence.length&&V.draft.sources?.length){
-    const included=new Set(V.draft.sources);V.evidence=ui.records.filter(x=>included.has(x.id));
+    const included=new Set(V.draft.sources);V.evidence=bookIndex().rows.filter(x=>included.has(x.id));
   }
   $('editor-guidance').hidden=!V.evidence.length;$('method-source-note').hidden=!V.draft.sources?.length;
   if(V.draft.sources?.length)put('method-source-note','由 '+V.draft.sources.length+' 条原话整理。'+(V.draft.sources.length>V.evidence.length?'部分原稿已移除。':''));
@@ -431,8 +459,17 @@ function refreshEditor(){
   put('style-hint',d.style==='blend'?'改写时发送这一条方法，让模型结合原话来写。':'生成后在本机原样追加，模型不会收到这段规则。');
   if(!d.cues&&d.enabled&&!h)put('style-hint','填写触发说法后可以自动应用。');
   if(!d.cues&&d.enabled&&h)put('style-hint',d.style==='exact'?'使用建议的触发说法，在本机原样追加。':'使用建议的说法匹配。生成时会将规则交给所选模型。');
-  const valid=d.text&&d.name&&d.name.length<=60&&d.cues.length<=450&&d.text.length<=12000&&(!d.cues||L.cues(d.cues).some(k=>k.replace(/\s/g,'').length>=2));
+  const profileIssue=Tools.validate(d);
+  if(V.profile.principles&&!d.principles&&d.style==='blend')put('style-hint','正文有改动，保存后将按新正文改写。可重新拆解。');
+  if(d.principles)put('style-hint','改写时，这条方法只使用你确认的核心要求和可选做法。');
+  put('scope-caption',[d.project||'适用范围',d.principles?'已拆解':'',d.include||d.exclude?'已纠正':''].filter(Boolean).join(' · '));
+  const valid=!profileIssue&&d.text&&d.name&&d.name.length<=60&&d.cues.length<=450&&d.text.length<=12000&&(!d.cues||L.cues(d.cues).some(k=>k.replace(/\s/g,'').length>=2));
   const writing=['method-text','method-name','method-cues','method-must'].some(key=>$(key).dataset.composing);
+  $('method-analyze').disabled=d.style!=='blend'||!d.text||d.text.length>12000||V.loading||writing;
+  $('method-analyze').dataset.tip=d.style==='exact'?'原文附加不发送模型':'分析适用范围和可复用的要求';
+  $('method-profile').disabled=V.loading||writing;
+  $('method-replay').disabled=!valid||V.loading||writing;
+  if(profileIssue&&d.name&&d.text)put('style-hint',profileIssue);
   const conflicts=d.fixed&&L.conflicts(L.fullMethod(d));
   if(conflicts.length)put('style-hint','请先统一「'+conflicts.join('、')+'」的要求。');
   if(d.fixed.length>3000)put('style-hint','必留要求最多 3000 字，请先精简。');
@@ -494,6 +531,7 @@ function useMethod(){
   if(!V.draft?.id||$('method-use').disabled)return;
   const m=V.draft;
   const text=draft()||ui.current?.raw||'';
+  if(!L.available(m,ui.project)){tell('这条方法属于「'+m.project+'」，请先切换项目');return}
   if(text&&!personalMatch(text,m.id)){tell('这条方法与当前原话的限制不一致，请先修改原话');return}
   ui.personalChoice=m.id;V.origin='composer';leaveVault();
   if(text&&!draft())prefill(text);else updateDraft();
@@ -540,9 +578,10 @@ async function showRevisions(){
         if(d.edition===m.edition){resumeEditor();return}
         editMethod({...d,edition:m.edition,enabled:m.enabled},V.fromForm,'已载入第 '+d.edition+' 版。保存后将新增一版，现有版本仍会保留。',[],m);
       };
-      const votes=(bookIndex().byMethod.get(d.id)||[]).filter(r=>r.applied.edition===d.edition);
-      const good=votes.filter(r=>r.feedback?.rating==='good').length,fix=votes.filter(r=>r.feedback?.rating==='fix').length;
-      const item=methodRow('第 '+d.edition+' 版 · '+d.name,d.fixed?'必留 · '+d.fixed:d.text,ago(d.modified)+(good?' · 好用 '+good:'')+(fix?' · 待改反馈 '+fix:''),take);
+      const votes=(bookIndex().byMethod.get(d.id)||[]).filter(r=>participation(r,d.id)?.edition===d.edition);
+      const solo=votes.filter(r=>!r.applied.also?.length),joint=votes.length-solo.length;
+      const good=solo.filter(r=>r.feedback?.rating==='good').length,fix=solo.filter(r=>r.feedback?.rating==='fix').length;
+      const item=methodRow('第 '+d.edition+' 版 · '+d.name,d.fixed?'必留 · '+d.fixed:d.text,ago(d.modified)+(joint?' · 组合使用 '+joint:'')+(good?' · 好用 '+good:'')+(fix?' · 待改反馈 '+fix:''),take);
       const use=textElement('button',d.edition===m.edition?'当前':'载入','textbtn');use.onclick=take;item.append(use);
     }
     put('vault-status','选中旧稿，检查后另存一版即可恢复');

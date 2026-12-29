@@ -45,13 +45,13 @@ import Foundation
             try require(items["models"] as? [String]==["demo","sample"],"list deduplication")
             let list=try await ModelTransport.run(p,secret:sample,task:"rewrite",input:["system":"sys","user":"only this"])
             try require(list["text"] as? String=="response","compatible endpoint")
-            for (name,part) in [("redirect","重定向"),("fail","密钥无效"),("timeout","截断"),("noresult","正文"),("reflect","密钥"),("notjson","JSON")] {
+            for (name,part) in [("redirect","重定向"),("fail","密钥无效"),("402","额度不足"),("429","服务限额"),("timeout","截断"),("noresult","正文"),("reflect","密钥"),("notjson","JSON")] {
                 let custom=ModelProfile(provider:"custom",base:local,model:name,auth:"session")
                 do{
                     _=try await ModelTransport.run(custom,secret:sample,task:"test")
                     throw AppIssue("unexpected response")
                 }catch{
-                    try require(error.localizedDescription.contains(part) && !error.localizedDescription.contains(sample),"handled "+name)
+                    try require(error.localizedDescription.contains(part) && !error.localizedDescription.contains(sample) && !error.localizedDescription.contains("离线"),"handled "+name)
                 }
             }
             let center=ModelCenter()

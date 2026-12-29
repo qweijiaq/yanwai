@@ -183,6 +183,44 @@ extension Library {
             changes=before;throw error
         }
     }
+    // A correction may change exactly two local fields. Compare the whole
+    // row because another client can toggle matching without a new edition.
+    func correctExamples(_ edited:Obj,expected:Obj)throws->[Obj]{
+        try committed{
+            guard let id=expected["id"] as? String,id==edited["id"] as? String,
+                  let current=try methods(id).first,sameMethod(current,expected),
+                  current["enabled"] as? Bool==true else{throw AppIssue("这条方法有变化，请刷新后再纠正")}
+            var next=current
+            for key in ["include","exclude"]{next[key]=edited[key] as? String ?? ""}
+            _=try appendEdition(next,example:current["example"] as? Bool==true)
+            return try methods()
+        }
+    }
+    // The selection preview may change several positive/negative examples.
+    // Keep local IDs, original bodies and provenance under database control.
+    func correctSet(_ request:Obj)throws->[Obj]{
+        guard request["confirmed"] as? Bool==true,let snapshot=request["snapshot"] as? [Obj],
+              let edits=request["records"] as? [Obj],(1...6).contains(edits.count)
+        else{throw AppIssue("请先确认要记住的选择")}
+        return try committed{
+            let live=try methods()
+            guard (live as NSArray).isEqual(to:snapshot) else{throw AppIssue("预览后方法库有变化。请刷新后重新选择。")}
+            var seen=Set<String>()
+            for edit in edits.reversed(){
+                guard let id=edit["id"] as? String,seen.insert(id).inserted,
+                      var record=live.first(where:{$0["id"] as? String==id}),record["enabled"] as? Bool==true
+                else{throw AppIssue("请检查所选方法是否已启用")}
+                for key in ["include","exclude"]{
+                    guard let lines=edit[key] as? String,lines.utf16.count<=5000,
+                          lines.split(whereSeparator:{$0.isNewline}).allSatisfy({$0.utf16.count<=420})
+                    else{throw AppIssue("请检查例句长度")}
+                    record[key]=lines
+                }
+                _=try appendEdition(record,example:record["example"] as? Bool==true)
+            }
+            return try methods()
+        }
+    }
     func saveMethod(_ obj:Obj,first:Bool=false)throws->[Obj]{
         try committed{
             if first,try setting("methodSeed")=="1"{return}
@@ -190,6 +228,39 @@ extension Library {
             if first{try set("methodSeed","1")}
         }
         return try methods()
+    }
+    // Extra method fields live in the versioned payload, so an upgrade does
+    // not need a schema change or a destructive backfill of older libraries.
+    private static let profileLimits=["project":40,"include":5000,"exclude":5000,"avoid":450,"when":300,"principles":3000,"tips":2000]
+    private static let portable=Set(["name","text","style","enabled","category","fixed","cues"]+Array(profileLimits.keys))
+    private func sameProfile(_ a:Obj,_ b:Obj)->Bool{
+        Self.profileLimits.keys.allSatisfy{(a[$0] as? String ?? "")==(b[$0] as? String ?? "")}
+    }
+    func portableMethods(_ snapshot:[Obj])throws->[Obj]{
+        let live=try methods()
+        guard (live as NSArray).isEqual(to:snapshot),!live.isEmpty else{throw AppIssue("方法库有变化，请刷新后再备份")}
+        return live.map{$0.filter{Self.portable.contains($0.key)}}
+    }
+    func importMethods(_ request:Obj)throws->Obj{
+        guard request["confirmed"] as? Bool==true,let records=request["records"] as? [Obj],
+              (1...500).contains(records.count),let snapshot=request["snapshot"] as? [Obj] else{
+            throw AppIssue("请先审核本次要导入的 1 到 500 条方法")
+        }
+        return try committed{
+            let live=try methods()
+            guard (live as NSArray).isEqual(to:snapshot) else{throw AppIssue("预览后方法库有变化，未导入。请刷新方法库再试。")}
+            func fingerprint(_ m:Obj)->[String]{
+                (["style","text","cues","fixed"]+Self.profileLimits.keys.sorted()).map{(m[$0] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)}
+            }
+            var seen=Set(live.map(fingerprint))
+            for record in records.reversed(){
+                guard seen.insert(fingerprint(record)).inserted else{throw AppIssue("发现重复内容，整批未导入。请重新核对。")}
+                // Never accept a remote ID, edition, source link or verdict.
+                let safe=record.filter{Self.portable.contains($0.key)}
+                _=try appendEdition(safe)
+            }
+            return try methodSnapshot()
+        }
     }
     private func appendEdition(_ obj:Obj,example:Bool=false)throws->Obj{
         func field(_ key:String,max:Int,required:Bool=true)throws->String{
@@ -211,8 +282,15 @@ extension Library {
         guard (old.isEmpty && edition==0) || (!old.isEmpty && edition>0 && edition==obj["edition"] as? Int)
         else {throw AppIssue("方法已更新，请重新打开再编辑")}
         let next=edition+1
-        let d:Obj=["name":name,"cues":cues,"text":text,"fixed":fixed,"style":style,"category":category,"id":id,
+        var d:Obj=["name":name,"cues":cues,"text":text,"fixed":fixed,"style":style,"category":category,"id":id,
                    "example":example,"edition":next,"modified":Int64(Date().timeIntervalSince1970*1000),"sources":ids]
+        for (key,limit) in Self.profileLimits{
+            let value=try field(key,max:limit,required:false)
+            if !value.isEmpty{d[key]=value}
+        }
+        guard (d["project"] as? String ?? "").rangeOfCharacter(from:.newlines)==nil,
+              d["tips"]==nil || d["principles"] != nil,style != "exact" || d["principles"]==nil
+        else{throw AppIssue("请检查项目名称和方法的应用方式")}
         try run("INSERT INTO methods(uid,edition,enabled) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET edition=excluded.edition,enabled=excluded.enabled",[id,String(next),enabled ? "1":"0"])
         try run("INSERT INTO method_edits(uid,edition,data) VALUES(?,?,?)",[id,String(next),try jsonText(d)])
         return d
@@ -251,7 +329,8 @@ extension Library {
                 var cues=[String](),fixed=[String](),sources=[String]()
                 for id in ids{
                     guard used.insert(id).inserted,let m=byID[id],m["style"] as? String==style,
-                          m["enabled"] as? Bool==enabled,
+                          m["enabled"] as? Bool==enabled,sameProfile(m,keep),
+                          m["principles"]==nil || m["text"] as? String==text,
                           style != "exact" || (m["text"] as? String==text && (m["fixed"] as? String ?? "")==(keep["fixed"] as? String ?? ""))
                     else{throw AppIssue("同一方法不能重复合并，自动匹配和原文附加方式须一致")}
                     for part in (m["cues"] as? String ?? "").components(separatedBy:CharacterSet(charactersIn:",，、；;｜|\n")){
@@ -401,13 +480,37 @@ extension Library {
             let savedMethod=replay ? list.first{ ($0["id"] as? String)==(method["id"] as? String) }:list.first
             guard let m=savedMethod else{throw AppIssue("找不到这条方法")}
             if replay{
-                guard m["enabled"] as? Bool==true,m["edition"] as? Int==method["edition"] as? Int,
+                guard m["enabled"] as? Bool==true,m["edition"] as? Int==method["edition"] as? Int,sameProfile(m,method),
                       ["name","style","text","fixed","cues"].allSatisfy({(m[$0] as? String ?? "")==(method[$0] as? String ?? "")})
                 else{throw AppIssue("方法已更新，请重新试写")}
             }
-            var applied=m.filter{["id","name","category","style","edition"].contains($0.key)}
-            let fixed=m["fixed"] as? String ?? ""
-            let text=(m["style"] as? String=="exact" ? m["text"] as? String:nil) ?? ""
+            // A correction can belong to any participating method. Rebuild the
+            // attribution from current rows and reject stale companions atomically.
+            var primary=m,companions=[Obj]()
+            let project=base["project"] as? String ?? ""
+            if let participants=input["participants"] as? [Obj]{
+                guard (1...3).contains(participants.count) else{throw AppIssue("试写方法数量无效")}
+                var ids=Set<String>(),used=false
+                for (index,ref) in participants.enumerated(){
+                    let changed=ref["target"] as? Bool==true
+                    let actual=changed ? m:list.first{($0["id"] as? String)==(ref["id"] as? String)}
+                    guard let row=actual,let uid=row["id"] as? String,ids.insert(uid).inserted,
+                          row["enabled"] as? Bool==true,row["edition"] as? Int==ref["edition"] as? Int,
+                          (row["project"] as? String ?? "").isEmpty || row["project"] as? String==project,
+                          participants.count==1 || row["style"] as? String=="blend",
+                          index==0 || (row["fixed"] as? String ?? "").isEmpty
+                    else{throw AppIssue("参与试写的方法有变化，请重新试写")}
+                    if changed{used=true}
+                    if index==0{primary=row}
+                    else{companions.append(row.filter{["id","name","edition"].contains($0.key)})}
+                }
+                guard used else{throw AppIssue("试写未使用本次方法")}
+            }
+            if !project.isEmpty{trial["project"]=project}else{trial.removeValue(forKey:"project")}
+            var applied=primary.filter{["id","name","category","style","edition"].contains($0.key)}
+            if !companions.isEmpty{applied["also"]=companions}
+            let fixed=primary["fixed"] as? String ?? ""
+            let text=(primary["style"] as? String=="exact" ? primary["text"] as? String:nil) ?? ""
             let local=[text,fixed].filter{!$0.isEmpty}.joined(separator:"\n\n")
             if !local.isEmpty{
                 let suffix="\n\n"+local

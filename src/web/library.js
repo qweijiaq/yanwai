@@ -13,8 +13,8 @@ function textElement(tag,content,cls) {
 }
 function listRows(query=textIn($('search')).trim()){
   const needle=query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if(!needle.length&&!ui.savedOnly&&!ui.historyFilter)return ui.records;
-  return ui.records.filter(d=>{
+  if(!needle.length&&!ui.savedOnly&&!ui.historyFilter)return bookIndex().rows;
+  return bookIndex().rows.filter(d=>{
     if(ui.savedOnly&&!d.star)return false;
     if(ui.historyFilter==='endorsed'&&d.feedback?.rating!=='good')return false;
     if(ui.historyFilter==='followup'&&!pendingOutcome(d))return false;
@@ -33,6 +33,7 @@ function renderList(keep=false){
   $('stars').setAttribute('aria-pressed',String(ui.savedOnly));
   for(const key of ['endorsed','followup'])$(key).setAttribute('aria-pressed',String(ui.historyFilter===key));
   $('erase').hidden=!searching;$('searchhint').hidden=!!query||$('search').dataset.composing==='yes';
+  put('history-project',ui.project||'通用');$('history-project').dataset.tip='切换历史项目';
   const data=(ui.savedOnly||searching||ui.historyFilter)?rows:ix.current;
   list.replaceChildren();
   const chunkSize=55;
@@ -93,7 +94,7 @@ function renderList(keep=false){
     }
   }
   const count=ui.historyFilter==='endorsed'?'好用 '+rows.length+' 版':ui.historyFilter==='followup'?'待跟进 '+rows.length+' 版':'';
-  put('total',count||(ui.savedOnly?'收藏了 '+rows.length+' 版':searching?'找到 '+rows.length+' 版':ix.byKey.size+' 条原话，'+ui.records.length+' 版提示词'));
+  put('total',count||(ui.savedOnly?'收藏了 '+rows.length+' 版':searching?'找到 '+rows.length+' 版':ix.byKey.size+' 条原话，'+ix.rows.length+' 版提示词'));
   reflow();
 }
 async function openLibrary(savedOnly=false){

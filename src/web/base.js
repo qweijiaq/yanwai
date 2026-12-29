@@ -26,6 +26,7 @@ const symbols = {
   left:'<path d="m14.8 5.5-6.5 6.5 6.5 6.5"/>',right:'<path d="m9.2 5.5 6.5 6.5-6.5 6.5"/>',
   down:'<path d="m5.5 9.2 6.5 6.5 6.5-6.5"/>',
   back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
+  undo:'<path d="M4 5v6h6M4.5 10.5a8 8 0 1 1 1 7.5"/>',
   pen:'<path d="m5 15.3-.9 4.8 4.6-.9 10-10.1a2 2 0 0 0 .1-2.9l-1.1-1.1a2.2 2.2 0 0 0-3 0L5 15.3Zm8.1-8.5 4.1 4.1"/>',
   refresh:'<path d="M20.1 10a8.4 8.4 0 1 0-1.8 7.2M20.2 4.5V10h-5.4"/>',
   star:'<path d="m12 3 2.9 5.9 6.5.94-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.94L12 3Z"/>',
@@ -166,7 +167,7 @@ function visibilityChanged(){
 }
 document.addEventListener('visibilitychange',visibilityChanged);
 visibilityChanged();
-const ui={methods:[],personalChoice:'auto',ruleMatch:null,method:'auto',adjusting:false,comparing:false,compared:'raw',similar:null,clips:[],theme:'auto',page:'composer',records:[],current:null,query:'',savedOnly:false,matched:null,working:false,
+const ui={project:'',methods:[],personalChoice:'auto',ruleMatch:null,method:'auto',adjusting:false,comparing:false,compared:'raw',similar:null,clips:[],theme:'auto',page:'composer',records:[],current:null,query:'',savedOnly:false,matched:null,working:false,
   writing:false,editing:false,permission:false,viewBeforePrefs:'composer',config:{autosave:true,pin:false,selection:false,hot:0},offer:null,
   ticket:0,hoverLocked:false,hoverIn:false,hotIndex:0,remove:null,voiceBase:'',recording:false};
 const full=d=>Poteto.promptText(d);
@@ -175,6 +176,6 @@ function page(id){
   if(id!=='composer'){closeRefs();closeMethods()};
   if(id!=='options')closeChoice();
   document.body.classList.remove('always');
-  for(const name of ['composer','library','options','about','engines','clips','vault'])$(name).hidden=name!==id;
+  for(const name of ['composer','library','options','about','engines','clips','vault','studio'])$(name).hidden=name!==id;
   ui.page=id;hideTip();tell('');reflow();
 }

@@ -74,6 +74,7 @@
         <button id="technique" class="action" aria-haspopup="listbox" aria-expanded="false" aria-controls="method-list" aria-label="改写方式">
           <span id="way-icon"></span><span id="way"></span><span data-icon="down"></span>
         </button>
+        <button id="pick-methods" class="action" aria-label="本次方法和项目" data-tip="选择方法、纠正匹配或切换项目"><span data-icon="book"></span><span id="project-caption">选方法</span></button>
         <button id="model-short" class="action" data-tip="切换模型"><span id="model-symbol"></span><span id="model-name"></span></button>
         <span class="spacer"></span>
         <button class="icon" id="mic" aria-label="语音输入" data-icon="mic" data-tip="中文听写"></button>
@@ -110,6 +111,7 @@
         <div id="outcome" role="group" aria-label="用后反馈">
           <span id="outcome-caption" role="status"></span>
           <button id="follow-next" class="textbtn" hidden>查看试写版<span data-icon="right"></span></button>
+          <button id="review-result" class="action" data-tip="对照原话，检查数字、限定和引用"><span data-icon="compare"></span><span id="review-count">核对</span></button>
           <button id="mark-good" class="action" aria-pressed="false"><span data-icon="check"></span>好用</button>
           <button id="mark-fix" class="action" aria-pressed="false"><span data-icon="adjust"></span>待改</button>
         </div>
@@ -162,6 +164,7 @@
           <button id="clear-method-query" class="icon" data-icon="cross" aria-label="清空搜索" hidden></button>
         </div>
         <button id="method-refresh" class="icon" aria-label="刷新个人方法" data-icon="refresh" data-tip="刷新个人方法  ⌘R" hidden></button>
+        <button id="method-studio" class="action" hidden>管理</button>
         <button id="method-summary" class="action" hidden>全局总结</button>
         </div>
         <div id="vault-note"></div>
@@ -186,6 +189,12 @@
           </div>
           <div id="method-text" class="editable method-field" contenteditable="plaintext-only" role="textbox" aria-labelledby="method-text-label" aria-multiline="true" aria-placeholder="粘贴提示词，或者直接写下你的要求" data-empty="粘贴完整提示词，或写下以后也要遵守的要求…" tabindex="0" spellcheck="false"></div>
           <div class="helper"><span id="style-hint"></span><span id="rule-size"></span></div>
+        </div>
+        <div id="method-more">
+          <button id="method-profile" class="textbtn"><span data-icon="sliders"></span><span id="scope-caption">适用范围</span></button>
+          <span class="spacer"></span>
+          <button id="method-analyze" class="textbtn">智能拆解</button>
+          <button id="method-replay" class="textbtn">试跑历史</button>
         </div>
         <div id="must-group">
           <button id="must-add" class="textbtn" aria-expanded="false" aria-controls="must-field"><span data-icon="plus"></span>必留要求</button>
@@ -238,6 +247,7 @@
         </div>
         <button id="merge-undo" class="textbtn" hidden>撤销上次合并</button>
         <button id="merge-stop" class="textbtn" hidden>取消</button>
+        <button id="merge-replay" class="textbtn" hidden>试跑历史</button>
         <button id="merge-apply" class="primary" hidden disabled>合并所选</button>
         <button id="show-groups" class="textbtn" hidden>整理历史<span data-icon="right"></span></button>
         <button id="from-history" class="textbtn" hidden>从全部历史选择</button>
@@ -297,7 +307,7 @@
       </div>
       <div id="list" tabindex="-1"></div>
       <div id="empty" hidden><h3 id="empty-title"></h3><p id="empty-detail"></p><div id="examples"></div></div>
-      <footer class="bottom"><span id="total"></span><span class="spacer"></span><button id="lib-organize" class="textbtn">整理历史</button><button id="lib-pref" class="textbtn">偏好设置</button></footer>
+      <footer class="bottom"><span id="total"></span><span class="spacer"></span><button id="history-project" class="textbtn">通用</button><button id="lib-organize" class="textbtn">整理历史</button><button id="lib-pref" class="textbtn">偏好设置</button></footer>
     </section>
     <section id="options" hidden aria-label="偏好设置">
       <div class="topline"><button id="pref-back" class="icon" data-icon="back" aria-label="返回"></button><h2>偏好设置</h2><button id="close" class="icon" data-icon="cross" aria-label="隐藏浮窗"></button></div>
@@ -392,11 +402,21 @@
       <p>历史、反馈和方法保存在本机的应用支持目录，未单独加密。关掉自动保存后，主动收藏、另存、标记反馈或采纳时仍会保存相应内容。</p></div>
     </section>
     <div id="deletebox" class="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-copy"><div><h3 id="delete-title">删除这一版？</h3><p id="delete-copy"></p><div class="actions"><button id="no" class="textbtn">取消</button><button id="yes" class="textbtn bright">删除</button></div></div></div>
+    <section id="studio" aria-labelledby="studio-title" hidden>
+      <header class="topline">
+        <button id="studio-back" class="icon" data-icon="back" aria-label="返回"></button>
+        <h2 id="studio-title"></h2><span class="spacer"></span><div id="studio-tools"></div>
+      </header>
+      <div id="studio-body"></div>
+      <footer id="studio-footer" class="bottom">
+        <span id="studio-status" role="status"></span><div id="studio-actions"></div>
+      </footer>
+    </section>
   </main>
   <aside id="sources" role="dialog" aria-label="改写参考" hidden><div class="pop"><h2 id="ref-heading">改写依据</h2><div id="source-list"></div><button id="source-close" class="icon" data-icon="cross" aria-label="收起参考"></button></div></aside>
   <div id="message" role="status" aria-live="polite" hidden></div>
   <div id="tip" role="tooltip" hidden></div>
 </div>
-<script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
-<script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="consolidate.js"></script><script src="vault.js"></script><script src="review.js"></script><script src="feedback.js"></script><script src="ui.js"></script>
+<script src="routing.js"></script><script src="learning.js"></script><script src="modes.js"></script><script src="core.js"></script>
+<script src="toolkit.js"></script><script src="base.js"></script><script src="archive.js"></script><script src="result.js"></script><script src="library.js"></script><script src="engines.js"></script><script src="desk.js"></script><script src="consolidate.js"></script><script src="vault.js"></script><script src="review.js"></script><script src="feedback.js"></script><script src="studio.js"></script><script src="ui.js"></script>
 </body></html>

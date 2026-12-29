@@ -14,6 +14,11 @@ function paintOutcome(){
   const f=d.feedback,linked=f?.successor,ok=f?.rating==='good',fix=f?.rating==='fix';
   put('outcome-caption',linked?'已根据反馈试写新版':ok?'已标记好用，同句优先复用':fix?'待改 · '+f.note:d.trial?'新方法用起来怎么样？':d.id?'用后反馈':'标记反馈会保存这一版');
   $('outcome-caption').dataset.tip=fix?f.note:'';
+  const checks=Tools.checks(d,ui.methods),uncertain=checks.filter(c=>!c.ok).length;
+  const owner=checks.some(c=>c.name==='代填人选');
+  put('review-count',owner?'核对人选':uncertain?'核对 '+uncertain:'核对');
+  $('review-result').dataset.tip=uncertain?uncertain+' 处需要人工确认':'核对原话、限制和数字';
+  $('review-result').disabled=!!ui.rating;
   $('follow-next').hidden=!linked;
   for(const id of ['mark-good','mark-fix']){
     const el=$(id);
@@ -52,13 +57,15 @@ on('save-fix',()=>{
   if(f?.rating==='fix'&&f.note===note)rateResult('');
   else rateResult('fix',note);
 });
-function prepareRule(){
+function prepareRule(target){
   const d=ui.current,note=textIn($('direction')).trim();
   if(!d||!ui.adjusting||!note||$('for-future').disabled)return;
   if(d.feedback?.successor){tell('这版已经更新，请在试写版上继续改');return}
   const auto=personalMatch(d.raw,'auto',d.requestMode||'auto')?.method;
   const previous=d.applied&&ui.methods.find(m=>m.id===d.applied.id&&m.enabled);
-  const old=auto&&L.fullMethod(auto).includes(note)?auto:previous||auto;
+  if(target===undefined&&d.applied?.also?.length){chooseFeedbackTarget(d,note);return}
+  const old=target===undefined?(auto&&L.fullMethod(auto).includes(note)?auto:previous||auto):target;
+  if(old&&!L.available(old,ui.project)){tell('请先切换到这条方法所属的项目');return}
   const category=L.category(d),[label,cues]=L.categories[category];
   const m=old?{...old}:{name:category==='other'?'':label+'偏好',category,cues,enabled:true,style:'blend',sources:[],text:''};
   delete m.also;
@@ -67,11 +74,21 @@ function prepareRule(){
     if(strict&&old&&m.style==='blend')m.fixed=[m.fixed||'',note].filter(Boolean).join('\n');
     else{
       m.text=[m.text.trim(),note].filter(Boolean).join('\n');
+      if(m.principles)m.principles+='\n'+note;
       if(!old&&strict)m.style='exact';
     }
   }
   m.sources=[...new Set([...(m.sources||[]),d.id].filter(Boolean))].slice(-1000);
-  const banner=old?(m.fixed?.includes(note)?'这条反馈会逐字保留。':'已把反馈写在末尾。')+'可以直接修改，采纳试写后才更新原方法。':'把这次要求留给以后。检查触发说法和正文，采纳试写后才会保存。';
+  // A second method with a new local appendix must be primary. Surface
+  // the proposed priority example in the editable draft before any write.
+  let promoted=false;
+  if(old&&d.applied?.also?.length&&m.fixed&&old.fixed!==m.fixed){
+    const lead=L.instruction(d.raw);
+    if(lead&&lead.length<=420&&!lead.includes('\n')){
+      Object.assign(m,Tools.example(m,lead,true));promoted=true;
+    }
+  }
+  const banner=(promoted?'必留要求需要优先使用这条方法。已把本句列为使用例句，可在适用范围中修改。':'')+(old?(m.fixed?.includes(note)?'这条反馈会逐字保留。':'已把反馈写在末尾。')+'可以直接修改，采纳试写后才更新原方法。':'把这次要求留给以后。检查触发说法和正文，采纳试写后才会保存。');
   const feedback=ui.feedbackMode;
   closeAdjust(false);if(!enterVault())return;
   V.flow={source:d,note,feedbackMode:feedback};
@@ -81,7 +98,7 @@ function prepareRule(){
   else if(!m.cues)focusText($('method-cues'));
   else text.scrollIntoView({block:'nearest'});
 }
-on('for-future',prepareRule);
+on('for-future',()=>prepareRule());
 
 function trialExamples(){
   if(V.flow)return [V.flow.source];
@@ -122,27 +139,36 @@ function previewTrial(){
 }
 function presentSample(index){
   const t=V.trial;if(!t||!t.items[index]||t.phase==='running')return;
-  t.index=index;t.source=t.items[index];t.result=null;
+  t.index=index;t.source=t.items[index];t.result=null;t.rejected=null;
   const d=t.source,m=t.method;
   const next=t.replay?m:{...m,id:m.id||'new-trial',edition:(m.edition||0)+1,modified:Date.now(),example:false};
-  t.plan=Poteto.plan(d.raw,[],0,{strategy:d.requestMode||'auto',personal:next});
-  const automatic=L.choose(d.raw,[next,...ui.methods.filter(r=>r.id!==next.id)])?.method.id===next.id;
+  t.target=next;
+  const options=[next,...ui.methods.filter(r=>r.id!==next.id)];
+  const chosen=Tools.reference(options,d.raw,d.project||'',d.requestMode||'auto');
+  const automatic=L.applied(chosen).some(r=>r.id===next.id);
+  // A multi-method trial shows the complete proposed set. No hidden
+  // companions and no second model request when a rule is changed.
+  const proposed=automatic&&d.applied?.also?.length?chosen:next;
+  t.plan=Poteto.plan(d.raw,[],0,{strategy:d.requestMode||'auto',personal:proposed,project:d.project||'',serviceOnly:serviceOnly()});
+  const members=L.applied(t.plan.personal);
+  const bundle=members.length>1;
   const prior=ui.methods.find(row=>row.id===d.applied?.id&&row.edition===d.applied?.edition);
   // A change confined to the local appendix can be tested immediately,
   // keeping the same baseline for a fair comparison.
-  t.localOnly=m.style==='exact'||(prior&&m.id===prior.id&&m.style===prior.style&&m.text===prior.text&&!!m.fixed&&m.fixed!==prior.fixed&&!L.opposes(Poteto.revisionBase(d),m.fixed));
-  t.blocked=!t.plan.personal||!automatic;
+  t.localOnly=m.style==='exact'||(!bundle&&!d.applied?.also?.length&&prior&&m.id===prior.id&&m.style===prior.style&&L.material(m)===L.material(prior)&&!!m.fixed&&m.fixed!==prior.fixed&&!L.opposes(Poteto.revisionBase(d),m.fixed));
+  t.blocked=!members.some(r=>r.id===next.id)||!automatic;
   t.disclosure=t.localOnly?'沿用原版，在本机更新附加内容，无需调用模型。':t.engine.provider==='bundled'?'由本机模型试写，不联网。':'仅将上方原话和方法正文交给 '+shortName(t.engine.model)+'，不发送原版、必留要求或其他记录。';
   if(!t.localOnly&&needsConnection())t.disclosure='请先连接模型，再进行试写。';
   if(!t.plan.personal)t.disclosure='原话和方法有冲突。请返回修改，避免覆盖本次要求。';
   else if(!automatic)t.disclosure='自动匹配不会选中这条方法。请换一条原话，或返回调整触发说法。';
-  $('trial-required').hidden=!m.fixed;
-  put('trial-required',m.fixed?'必留要求　'+m.fixed:'');
+  const fixed=t.plan.personal?.fixed;
+  $('trial-required').hidden=!fixed;
+  put('trial-required',fixed?'必留要求　'+fixed:'');
   $('trial-switch').hidden=t.items.length===1;
   $('test-prev').disabled=index===0;$('test-next').disabled=index===t.items.length-1;
   put('trial-index',(index+1)+' / '+t.items.length);
   put('trial-label',m.name+'  ·  '+(m.id?'第 '+next.edition+' 版':'新方法'));
-  put('trial-raw',d.raw);put('trial-before',full(d));put('trial-after',m.text);
+  put('trial-raw',d.raw);put('trial-before',full(d));put('trial-after',bundle?members.map(r=>'「'+r.name+'」\n'+L.material(r)).join('\n\n'):L.material(m));
   for(const id of ['trial-before','trial-after','trial-raw'])$(id).scrollTop=0;
   paintTrial('preview',t.disclosure);
 }
@@ -163,7 +189,8 @@ function paintTrial(phase,tip){
 }
 function exactSample(source,plan){
   const base=Poteto.revisionBase(source),tail='\n\n'+L.localTail(plan.personal);
-  const result={...source,body:base.slice(source.title.length+1)+tail,applied:{...plan.personal,tailLength:tail.length}};
+  const {id,name,style,category,edition,fixed}=plan.personal;
+  const result={...source,body:base.slice(source.title.length+1)+tail,applied:{id,name,style,category,edition,fixed:!!fixed,tailLength:tail.length}};
   for(const k of ['id','created','star','feedback','trial','parent'])delete result[k];
   return result;
 }
@@ -179,14 +206,14 @@ async function runTrial(offline=false){
     let result;
     if(exact)result=exactSample(t.source,p);
     else if(online){
-      const reply=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:Poteto.forService(p)});
+      const reply=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:Poteto.forService(p,false,t.rejected)});
       result=verifiedDraft(Poteto.fromService(p,reply.text,reply.model||engine.model));result.provider=engine.provider;
     }else{
       result=await inferDraft(p,()=>token===V.revision&&V.trial===t);
     }
     if(token!==V.revision||V.trial!==t)return;
     if(!result.applied||!result.title)throw Error('方法未生效，请返回检查触发说法');
-    const local=L.localTail(t.method);
+    const local=L.localTail(t.plan.personal);
     if(local&&L.opposes(Poteto.revisionBase(result),local))throw Error('试写正文与必留要求冲突，请先调整正文');
     if(full(result).replace(/\s/g,'')===full(t.source).replace(/\s/g,''))throw Error('两版内容一致。请返回调整方法或重新试写');
     t.result=result;
@@ -198,7 +225,10 @@ async function runTrial(offline=false){
     $('trial-copy').focus({preventScroll:true});
   }catch(e){
     if(token!==V.revision||V.trial!==t)return;
-    paintTrial('error',err(e)+'。未保存任何改动。');$('trial-go').focus({preventScroll:true});
+    if(e?.rejected)t.rejected=e.rejected;
+    const message=e?.rejected==='source'?'模型推断了材料是否已提供，已拦下。重新试写会要求沿用原话的指代。':
+      e?.rejected==='thin'?'这版只复述了原话。重新试写会要求补充具体的润色做法。':err(e).replace(/[。！？.!?]+$/,'')+'。';
+    paintTrial('error',message+'未保存任何改动。');$('trial-go').focus({preventScroll:true});
   }
 }
 function stopTrial(){
@@ -219,6 +249,7 @@ async function adoptTrial(){
   for(const key of ['trial-accept','trial-back','vault-back','trial-copy'])$(key).disabled=true;
   try{
     const payload={...feedbackSource(t.source),method:t.method,trial:t.result,replay:t.replay};
+    payload.participants=L.applied(t.plan.personal).map(m=>({id:m.id,edition:m.edition,target:m.id===t.target.id}));
     if(V.flow)payload.correction=V.flow.note;
     else if(t.source.feedback?.rating==='fix'&&!t.source.feedback.successor)payload.correction=t.source.feedback.note;
     const saved=await changeHistory('adoptTrial',payload);

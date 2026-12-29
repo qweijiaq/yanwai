@@ -82,6 +82,7 @@ function speech(state,text){
 }
 on('mic',()=>call('voice').catch(e=>tell(err(e))));
 function escape(){
+  if(ui.page==='studio'){studioBack();return}
   if(ui.page==='vault'){backVault();return}
   if(!$('method-panel').hidden){closeMethods(true);return}
   if(ui.page==='clips'){closeClips();return}
@@ -104,6 +105,7 @@ function escape(){
   call('hide');
 }
 function shortcut(command){
+  if(ui.page==='studio')return;
   if(ui.page==='vault'){if(command==='methods')backVault();return}
   if(ui.page==='engines'){if(command==='prefs')engineEscape();return}
   if(ui.remove||ui.recording||ui.editing||ui.adjusting||ui.working)return;
@@ -125,6 +127,7 @@ function shortcut(command){
 document.addEventListener('keydown',e=>{
   if(composed(e))return;
   if(e.key==='Escape'){e.preventDefault();escape();return}
+  if(ui.page==='studio'){trap(e,$('studio'));return}
   if(ui.page==='engines'){engineKey(e);return}
   if(ui.page==='vault'){vaultKey(e);return}
   if(ui.remove){trap(e,$('deletebox'));return}
@@ -156,6 +159,7 @@ function wake(event){
     document.documentElement.style.setProperty('--cap',event.value+'px');reflow();return;
   }
   if(event.type==='activated'){
+    if(ui.page==='studio')return;
     if(ui.page==='composer'||(ui.page==='vault'&&V.mode==='list'&&V.area==='mine'))syncMethods();
     if(ui.page==='vault'){if(V.locked)$('method-no').focus();return}
     if(ui.page==='engines'){if(chooser)focusText($('pick-search'));return}

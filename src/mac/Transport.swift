@@ -20,7 +20,7 @@ enum ModelTransport {
         guard checked.base==p.base,let endpoint=URL(string:checked.base+suffix),p.provider != "bundled" else{throw AppIssue("请检查基础地址")}
         if p.auth=="opencode" && endpoint.absoluteString != ModelProfile.goURL+suffix {throw AppIssue("请使用官方 Go 地址")}
         var r=URLRequest(url:endpoint,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:listing ? 16:58)
-        r.setValue("Yanwai/2.5.0 (macOS)",forHTTPHeaderField:"User-Agent")
+        r.setValue("Yanwai/3.0.0 (macOS)",forHTTPHeaderField:"User-Agent")
         r.setValue("application/json",forHTTPHeaderField:"Accept")
         if !secret.isEmpty {
             let key=try ModelProfile.validateKey(secret)
@@ -87,7 +87,13 @@ enum ModelTransport {
             return piece["text"] as? String
         }.joined(separator:"\n")
         let value=(content as? String ?? pieces ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !value.isEmpty,value.utf8.count<48000 else{throw AppIssue("服务未返回有效正文，请检查模型和接口类型")}
+        guard !value.isEmpty else{
+            if p.provider=="opencode-go",p.model==ModelProfile.goModel,task=="rewrite"{
+                throw AppIssue("模型没有返回正文，原话已保留。可以重试或切换模型。")
+            }
+            throw AppIssue("服务未返回有效正文，请检查模型和接口类型")
+        }
+        guard value.utf8.count<48000 else{throw AppIssue("模型正文过长，原话已保留。请减少输入或切换模型。")}
         var engine=p.model
         if let name=json["model"] as? String, !name.isEmpty,name.utf8.count<200,name.rangeOfCharacter(from:.controlCharacters)==nil {engine=name}
         return ["model":engine,"text":value,"requested":p.model,"provider":p.provider]
@@ -102,10 +108,10 @@ enum ModelTransport {
             case 200...299:break
             case 300...399:throw AppIssue("已阻止接口重定向，请填写最终的基础地址")
             case 401: throw AppIssue("登录已过期或密钥无效，请检查连接方式")
-            case 402: throw AppIssue("服务商额度不足，请检查套餐或用离线模型")
+            case 402: throw AppIssue("服务商额度不足，请检查套餐或切换服务商")
             case 403: throw AppIssue("当前账户无权访问这个模型，请检查服务权限")
             case 404: throw AppIssue("找不到接口或模型，请检查基础地址和模型 ID")
-            case 429: throw AppIssue("达到服务限额，请稍后再试或改用离线模型")
+            case 429: throw AppIssue("达到服务限额，请稍后再试或切换服务商")
             case 500...599:throw AppIssue("服务暂不可用，请稍后再试（\(http.statusCode)）")
             default:throw AppIssue("请求被拒绝（\(http.statusCode)），请检查模型与地址")
             }

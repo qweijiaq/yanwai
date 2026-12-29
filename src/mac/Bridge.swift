@@ -53,6 +53,7 @@ extension PotetoApp {
                     initial["methodSeed"]=(try? store.setting("methodSeed")) == "1"
                     initial["methods"]=(try? store.methods()) ?? []
                     initial["deferred"]=(try? store.setting("deferred")) ?? ""
+                    initial["project"]=(try? store.setting("project")) ?? ""
                     initial["theme"]=(try? store.setting("theme",default:"auto")) ?? "auto"
                     if let value=try? store.setting("clips"),let clips=try? JSONDecoder().decode([String].self,from:Data(value.utf8)){initial["clips"]=clips}
                 }
@@ -73,13 +74,22 @@ extension PotetoApp {
                 if let h=obj["height"] as? Double,let e=obj["extra"] as? Double,h.isFinite,e.isFinite {resize(height:h,extra:e)}
                 ok()
             case "methodSnapshot":ok(try db().methodSnapshot())
+            case "methodRemember":ok(try db().correctSet(obj))
+            case "methodImport":ok(try db().importMethods(obj))
+            case "methodBackup":
+                guard let snapshot=obj["snapshot"] as? [Obj],obj["confirmed"] as? Bool==true else{throw AppIssue("请先确认要保存的内容")}
+                let rows=try db().portableMethods(snapshot)
+                let url=try MethodExport.backup(rows,isolated:selfTesting)
+                ok(url.lastPathComponent)
             case "methodCombine":ok(try db().combineMethods(obj))
             case "methodUndo":
                 guard obj["confirmed"] as? Bool==true else{throw AppIssue("请先确认撤销")}
                 ok(try db().undoMerge(obj["batch"] as? String ?? ""))
             case "methodSave","methodStarter":
                 guard let record=obj["record"] as? Obj else {throw AppIssue("方法内容为空")}
-                ok(try db().saveMethod(record,first:cmd=="methodStarter"))
+                if cmd=="methodSave",let expected=obj["correcting"] as? Obj{
+                    ok(try db().correctExamples(record,expected:expected))
+                }else{ok(try db().saveMethod(record,first:cmd=="methodStarter"))}
             case "methodToggle":ok(try db().setMethodMatching(obj))
             case "methodRemove":ok(try db().changeMethod(obj["id"] as? String ?? "",enabled:nil))
             case "methodEditions":ok(try db().methods(obj["id"] as? String ?? ""))
@@ -92,6 +102,9 @@ extension PotetoApp {
                 let store=try db()
                 if obj["name"] as? String == "theme", let theme=obj["value"] as? String,["auto","dark","light"].contains(theme){
                     try store.set("theme",theme)
+                } else if obj["name"] as? String == "project",let value=obj["value"] as? String,
+                          value.utf16.count<=40,value.rangeOfCharacter(from:.newlines)==nil{
+                    try store.set("project",value.trimmingCharacters(in:.whitespacesAndNewlines))
                 } else if obj["name"] as? String == "deferred",let key=obj["value"] as? String,key.utf8.count<=120{
                     try store.set("deferred",key)
                 } else if obj["name"] as? String == "clips", let clips=obj["value"] as? [String],clips.count<=150,clips.allSatisfy({!$0.isEmpty && $0.utf16.count<=1200}) {

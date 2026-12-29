@@ -105,6 +105,9 @@ function updateDraft(raw=textIn($('draft'))){
   $('ideas').hidden=!!raw||result||ui.working||ui.recording||composing||!!ui.issue;
   drawLearningSuggestion(!$('ideas').hidden);
   $('new').hidden=!result&&!s;
+  $('pick-methods').disabled=ui.recording||composing;
+  put('project-caption',ui.project||(Array.isArray(ui.personalChoice)?'已选 '+ui.personalChoice.length:'选方法'));
+  $('pick-methods').dataset.tip=(ui.project?'当前项目「'+ui.project+'」 · ':'')+'选择方法、纠正匹配或切换项目';
   $('technique').disabled=ui.recording;$('model-short').disabled=ui.recording;
   updateNav();
   if(!result)closeRefs();
@@ -130,7 +133,7 @@ function renderResult(animate=false){
   const title=(d.applied?.also?.length?d.applied.name+' +'+d.applied.also.length:d.applied?.name)||(d.chosen?.length&&m.id==='auto'?d.chosen.length+' 个方法':'')||(m.id==='auto'?(titles[d.topic]||'改写依据'):m.name);
   put('used-method',title);$('used-icon').replaceChildren(svg(d.applied||m.id==='auto'?'book':m.icon));
   $('reference').setAttribute('aria-label',title+'，查看改写依据');
-  const note=[shortName(labelEngine(d))];
+  const note=[d.project,shortName(labelEngine(d))].filter(Boolean);
   if(!d.id)note.push('未保存');
   put('origin',note.join(' · '));show('origin');
   $('origin').dataset.tip=labelEngine(d)+(d.retained&&d.mode==='service'?' · 已保留原话限制':'')+' · 切换模型';
@@ -165,10 +168,15 @@ async function saveResult(d){
   ui.records.unshift(saved);return saved;
 }
 let busyTextTimer;
-function generationError(ticket,raw,message,local=false){
+function generationError(ticket,raw,message,local=false,rejected){
   if(ticket!==ui.ticket)return;
   clearTimeout(busyTextTimer);ui.query='';setBusy(false);
-  ui.issue=raw;ui.retry=ui.pending;setText('draft',raw,true);updateDraft();
+  ui.issue=raw;ui.retry=rejected?{...ui.pending,rejected}:ui.pending;setText('draft',raw,true);updateDraft();
+  const engine=activeEngine();
+  const retryFast=engine.provider==='opencode-go'&&engine.model==='deepseek-v4.1-flash'&&/没有返回正文|回复被截断/.test(message);
+  if(retryFast)ui.retry={...ui.retry,retryFast:true};
+  put('try-again',retryFast?'快速重试':'重试');
+  $('try-again').dataset.tip=retryFast?'保留原话和方法，关闭本次深度思考后再试':'用保留的原话和要求再试';
   $('try-offline').hidden=serviceOnly()||local;
   put('error-detail',message);show('generation-issue');
   reflow();
@@ -201,7 +209,7 @@ async function generate(text,force=false,onceOffline=false,params=null){
   if(raw.length>5000){tell('原话超过 5000 个字符，请精简后再试');return}
   if(ui.page!=='composer')page('composer');
   const staged=params||(ui.issue===raw&&ui.retry)||{strategy:ui.method};
-  const options={...staged};
+  const options={...staged,project:ui.project};
   if(!Object.hasOwn(options,'personal'))options.personal=personalMatch(raw,ui.personalChoice,options.strategy)?.method||null;
   if(ui.issue===raw)force=true;ui.issue='';hide('generation-issue');
   ui.pending={...options,offline:onceOffline};ui.carry=null;
@@ -214,7 +222,7 @@ async function generate(text,force=false,onceOffline=false,params=null){
     openEngines('composer');feedback('先保存模型连接，再按回车改写。原话已保留。');return;
   }
   const past=[...saved];if(ui.current?.key===key&&!ui.current.id)past.unshift(ui.current);
-  const p=Poteto.plan(raw,past.map(full),past.length,options);
+  const p=Poteto.plan(raw,past.map(full),past.length,{...options,serviceOnly:online});
   ui.query=raw;
   const ticket=++ui.ticket;
   closeRefs();hide('result');hide('hint');hide('matches');tell('');
@@ -228,11 +236,11 @@ async function generate(text,force=false,onceOffline=false,params=null){
   let output;
   try{
     if(online){
-      output=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:{...Poteto.forService(p),quick:Poteto.quickRewrite(p)}});
+      output=await call('rewrite',{expectedProvider:engine.provider,expectedModel:engine.model,input:{...Poteto.forService(p,false,options.rejected),quick:!!options.retryFast||Poteto.quickRewrite(p)}});
     }else output=await inferDraft(p,()=>ticket===ui.ticket);
   }catch(e){
     if(ticket!==ui.ticket)return;
-    generationError(ticket,raw,err(e),!online);return;
+    generationError(ticket,raw,err(e),!online,e?.rejected);return;
   }
   if(ticket!==ui.ticket)return;
   clearTimeout(busyTextTimer);
@@ -242,18 +250,19 @@ async function generate(text,force=false,onceOffline=false,params=null){
       result=verifiedDraft(Poteto.fromService(p,output.text,output.model||engine.model));
       result.provider=engine.provider;
     }else result=output;
+    if(ui.project)result.project=ui.project;
     if(!result.applied&&ui.personalChoice==='off')result.personalSkipped=true;
     if(past.some(d=>full(d)===full(result)&&d.feedback?.rating==='fix')){
       setBusy(false);view(past.find(d=>full(d)===full(result)&&d.feedback?.rating==='fix'));
       tell('结果与待改版相同，点「待改」可用反馈调整方法',3200);return;
     }
-    if(past.some(d=>full(d)===full(result))){
+    if(past.some(d=>full(d)===full(result)&&YanwaiTools.identity(d.applied)===YanwaiTools.identity(result.applied))){
       setBusy(false);
-      view(past.find(d=>full(d)===full(result)));
+      view(past.find(d=>full(d)===full(result)&&YanwaiTools.identity(d.applied)===YanwaiTools.identity(result.applied)));
       tell('这次与旧版相同，已为你打开旧版');return;
     }
   }catch(e){
-    generationError(ticket,raw,err(e),!online);return;
+    generationError(ticket,raw,err(e),!online,e?.rejected);return;
   }
   if(ui.config.autosave){
     ui.saving=true;$('stop').disabled=true;

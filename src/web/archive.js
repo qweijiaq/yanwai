@@ -13,22 +13,24 @@ async function changeHistory(action,args){
   return answer;
 }
 function bookIndex(){
-  const rows=ui.records;
-  if(localArchive?.rows===rows&&localArchive.length===rows.length&&localArchive.newest===rows[0])return localArchive;
+  const original=ui.records,project=ui.project||'';
+  if(localArchive?.original===original&&localArchive.project===project&&localArchive.length===original.length&&localArchive.newest===original[0])return localArchive;
+  // The same words in two projects can be two different commissions.
+  const rows=original.filter(r=>(r.project||'')===project);
   const byKey=new Map(),byID=new Map(),byMethod=new Map(),numbers=new Map();
   for(let j=rows.length-1;j>=0;j--){
     const d=rows[j];byID.set(d.id,d);
     if(!byKey.has(d.key))byKey.set(d.key,[]);
     const group=byKey.get(d.key);group.push(d);numbers.set(d.id,group.length);
-    if(d.applied?.id){
-      if(!byMethod.has(d.applied.id))byMethod.set(d.applied.id,[]);
-      byMethod.get(d.applied.id).push(d);
+    for(const m of L.applied(d.applied)){
+      if(!byMethod.has(m.id))byMethod.set(m.id,[]);
+      byMethod.get(m.id).push(d);
     }
   }
   for(const group of byKey.values())group.reverse();
   for(const group of byMethod.values())group.reverse();
   const current=rows.filter(d=>byKey.get(d.key)[0]===d);
-  return localArchive={rows,length:rows.length,newest:rows[0],byKey,byID,byMethod,numbers,current,cache:new WeakMap(),signals:new WeakMap(),recent:new Map()};
+  return localArchive={rows,original,project,length:original.length,newest:original[0],byKey,byID,byMethod,numbers,current,cache:new WeakMap(),signals:new WeakMap(),recent:new Map()};
 }
 const versions=key=>bookIndex().byKey.get(key)?.slice()||[];
 function pendingOutcome(r){
@@ -70,7 +72,7 @@ function searchable(d){
   const memo=bookIndex().cache;
   let text=memo.get(d);
   if(!text){
-    text=(d.raw+'\n'+full(d)+'\n'+labelEngine(d)+' '+(d.note||'')+' '+Poteto.method(d.strategy).name+' '+(d.applied?.name||'')+' '+(d.feedback?.note||'')).toLocaleLowerCase();
+    text=(d.raw+'\n'+full(d)+'\n'+labelEngine(d)+' '+(d.note||'')+' '+Poteto.method(d.strategy).name+' '+L.applied(d.applied).map(m=>m.name).join(' ')+' '+(d.feedback?.note||'')).toLocaleLowerCase();
     memo.set(d,text);
   }
   return text;
